@@ -138,7 +138,7 @@ export default function CartPage() {
           <p className="mt-4 text-gray-600 dark:text-gray-300">
             Your cart is empty.{" "}
             <Link
-              href="/products"
+              href="/"
               className="font-semibold text-teal-700 underline underline-offset-4 hover:text-teal-600 dark:text-teal-300 dark:hover:text-teal-200"
             >
               Continue shopping

@@ -1,3 +1,4 @@
+//api/paypal/create-order
 import { NextRequest, NextResponse } from "next/server";
 import { Types } from "mongoose";
 
@@ -34,15 +35,17 @@ function isRecord(value: unknown): value is UnknownRecord {
   return typeof value === "object" && value !== null;
 }
 
-function roundMoney(value: number) {
-  return Math.round((value + Number.EPSILON) * 100) / 100;
-}
-
-function getString(value: unknown) {
+function getString(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-function normalizeMeasurements(value: unknown) {
+function roundMoney(value: number): number {
+  return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+function normalizeMeasurements(
+  value: unknown,
+): Record<string, string> | undefined {
   if (!isRecord(value)) {
     return undefined;
   }
@@ -55,20 +58,20 @@ function normalizeMeasurements(value: unknown) {
           ? measurement.trim()
           : String(measurement ?? "").trim(),
       ])
-      .filter(([key, measurement]) => key.length > 0 && measurement.length > 0),
+      .filter(([key, measurement]) => key && measurement)
+      .sort(([a], [b]) => a.localeCompare(b)),
   );
 
-  return Object.keys(measurements).length > 0 ? measurements : undefined;
+  return Object.keys(measurements).length ? measurements : undefined;
 }
 
-function parseRequestedSize(value: unknown): RequestedSize | null {
+function parseSize(value: unknown): RequestedSize | null {
   if (!isRecord(value)) {
     return null;
   }
 
   const label = getString(value.label);
   const isCustom = value.isCustom === true;
-
   const rawMeasurementType = getString(value.measurementType);
 
   const measurementType =
@@ -96,7 +99,7 @@ function parseRequestedSize(value: unknown): RequestedSize | null {
   };
 }
 
-function parseRequestedColor(value: unknown): RequestedColor | undefined {
+function parseColor(value: unknown): RequestedColor | undefined {
   if (!isRecord(value)) {
     return undefined;
   }
@@ -104,16 +107,16 @@ function parseRequestedColor(value: unknown): RequestedColor | undefined {
   const name = getString(value.name);
   const hex = getString(value.hex);
 
-  if (!name || !hex) {
-    return undefined;
-  }
-
-  return { name, hex };
+  return name && hex ? { name, hex } : undefined;
 }
 
-function parseRequestedItems(value: unknown): RequestedItem[] {
+function parseItems(value: unknown): RequestedItem[] {
   if (!Array.isArray(value) || value.length === 0) {
     throw new Error("Your cart is empty.");
+  }
+
+  if (value.length > 50) {
+    throw new Error("An order cannot contain more than 50 line items.");
   }
 
   return value.map((rawItem, index) => {
@@ -123,8 +126,8 @@ function parseRequestedItems(value: unknown): RequestedItem[] {
 
     const productId = getString(rawItem.productId);
     const quantity = Number(rawItem.quantity);
-    const size = parseRequestedSize(rawItem.size);
-    const color = parseRequestedColor(rawItem.color);
+    const size = parseSize(rawItem.size);
+    const color = parseColor(rawItem.color);
 
     if (!Types.ObjectId.isValid(productId)) {
       throw new Error(`Cart item ${index + 1} has an invalid product ID.`);
@@ -138,66 +141,59 @@ function parseRequestedItems(value: unknown): RequestedItem[] {
       throw new Error(`Cart item ${index + 1} has an invalid selected size.`);
     }
 
-    return {
-      productId,
-      quantity,
-      size,
-      color,
-    };
+    return { productId, quantity, size, color };
   });
 }
 
-function getProductSizePrice(product: UnknownRecord, requestedLabel: string) {
+function getSizePrice(product: UnknownRecord, label: string): number {
   const sizes = Array.isArray(product.sizes) ? product.sizes : [];
 
-  const matchingSize = sizes.find((entry) => {
-    if (!isRecord(entry)) {
-      return false;
-    }
+  const size = sizes.find(
+    (entry) =>
+      isRecord(entry) &&
+      getString(entry.size).toLowerCase() === label.toLowerCase(),
+  );
 
-    return (
-      getString(entry.size).toLowerCase() === requestedLabel.toLowerCase()
-    );
-  });
-
-  if (!matchingSize || !isRecord(matchingSize)) {
-    return NaN;
-  }
-
-  return Number(matchingSize.price);
+  return isRecord(size) ? Number(size.price) : Number.NaN;
 }
 
-function validateProductColor(
+function validateColor(
   product: UnknownRecord,
   requestedColor?: RequestedColor,
-) {
+): RequestedColor | undefined {
   if (!requestedColor) {
     return undefined;
   }
 
   const colors = Array.isArray(product.colors) ? product.colors : [];
 
-  const matchingColor = colors.find((entry) => {
-    if (!isRecord(entry)) {
-      return false;
-    }
-
-    return (
+  const color = colors.find(
+    (entry) =>
+      isRecord(entry) &&
       getString(entry.hex).toLowerCase() ===
-      requestedColor.hex.toLowerCase()
-    );
-  });
+        requestedColor.hex.toLowerCase(),
+  );
 
-  if (!matchingColor || !isRecord(matchingColor)) {
+  if (!isRecord(color)) {
     throw new Error(
       `The selected color "${requestedColor.name}" is no longer available.`,
     );
   }
 
   return {
-    name: getString(matchingColor.name),
-    hex: getString(matchingColor.hex),
+    name: getString(color.name),
+    hex: getString(color.hex),
   };
+}
+
+function aggregateProductQuantities(items: RequestedItem[]) {
+  const totals = new Map<string, number>();
+
+  for (const item of items) {
+    totals.set(item.productId, (totals.get(item.productId) ?? 0) + item.quantity);
+  }
+
+  return totals;
 }
 
 export async function POST(request: NextRequest) {
@@ -222,7 +218,7 @@ export async function POST(request: NextRequest) {
     }
 
     const shippingRateId = getString(body.shippingRateId);
-    const requestedItems = parseRequestedItems(body.items);
+    const requestedItems = parseItems(body.items);
 
     if (!Types.ObjectId.isValid(shippingRateId)) {
       return NextResponse.json(
@@ -241,94 +237,72 @@ export async function POST(request: NextRequest) {
     if (!shippingRate) {
       return NextResponse.json(
         { error: "The selected shipping rate is no longer available." },
-        { status: 400 },
+        { status: 409 },
       );
     }
 
-    const trustedItems = await Promise.all(
-      requestedItems.map(async (item, index) => {
-        const product = await Product.findById(item.productId).lean();
+    const quantityByProductId = aggregateProductQuantities(requestedItems);
 
-        if (!product) {
-          throw new Error(
-            `The product for cart item ${index + 1} was not found.`,
-          );
-        }
+    const products = await Product.find({
+      _id: {
+        $in: [...quantityByProductId.keys()].map(
+          (id) => new Types.ObjectId(id),
+        ),
+      },
+    }).lean();
 
-        const productData = product as UnknownRecord;
-        const name = getString(productData.name);
-        const slug = getString(productData.slug);
-        const sellerId = productData.addedBy;
-        const countInStock = Number(productData.countInStock);
-        const unitPrice = getProductSizePrice(productData, item.size.label);
-
-        if (!name || !slug || !sellerId) {
-          throw new Error(`Product ${item.productId} is incomplete.`);
-        }
-
-        if (!Number.isFinite(unitPrice) || unitPrice < 0) {
-          throw new Error(
-            `Size "${item.size.label}" is unavailable for "${name}".`,
-          );
-        }
-
-        if (!Number.isInteger(countInStock) || countInStock < item.quantity) {
-          throw new Error(`"${name}" does not have enough stock available.`);
-        }
-
-        const images = Array.isArray(productData.images)
-          ? productData.images
-          : [];
-
-        const firstImage = images.find(isRecord);
-
-        if (!firstImage || !isRecord(firstImage)) {
-          throw new Error(`"${name}" does not have a product image.`);
-        }
-
-        const imageUrl = getString(firstImage.url);
-        const imagePublicId = getString(firstImage.public_id);
-
-        if (!imageUrl) {
-          throw new Error(`"${name}" does not have a valid product image.`);
-        }
-
-        const color = validateProductColor(productData, item.color);
-
-        return {
-          productId: item.productId,
-          sellerId,
-          name,
-          slug,
-          image: {
-            url: imageUrl,
-            public_id: imagePublicId,
-          },
-          size: item.size,
-          color,
-          quantity: item.quantity,
-          unitPrice: roundMoney(unitPrice),
-          total: roundMoney(unitPrice * item.quantity),
-        };
-      }),
+    const productsById = new Map(
+      products.map((product) => [String(product._id), product as UnknownRecord]),
     );
 
-    const subtotal = roundMoney(
-      trustedItems.reduce((sum, item) => sum + item.total, 0),
-    );
+    const trustedItems = requestedItems.map((item, index) => {
+      const product = productsById.get(item.productId);
+
+      if (!product) {
+        throw new Error(
+          `The product for cart item ${index + 1} was not found.`,
+        );
+      }
+
+      const name = getString(product.name);
+      const stock = Number(product.countInStock);
+      const unitPrice = getSizePrice(product, item.size.label);
+      const requiredQuantity = quantityByProductId.get(item.productId) ?? 0;
+
+      if (!name) {
+        throw new Error(`Product ${item.productId} is incomplete.`);
+      }
+
+      if (!Number.isFinite(unitPrice) || unitPrice < 0) {
+        throw new Error(
+          `Size "${item.size.label}" is unavailable for "${name}".`,
+        );
+      }
+
+      if (!Number.isInteger(stock) || stock < requiredQuantity) {
+        throw new Error(`"${name}" does not have enough stock available.`);
+      }
+
+      validateColor(product, item.color);
+
+      return {
+        name: `${name} — ${item.size.label}`.slice(0, 127),
+        quantity: item.quantity,
+        unitAmount: roundMoney(unitPrice).toFixed(2),
+      };
+    });
 
     const shippingFee = roundMoney(Number(shippingRate.price));
     const tax = 0;
     const discount = 0;
-    const total = roundMoney(subtotal + shippingFee + tax - discount);
+
+    if (!Number.isFinite(shippingFee) || shippingFee < 0) {
+      throw new Error("The selected shipping rate has an invalid price.");
+    }
 
     const paypalOrder = await createPayPalOrder({
       currencyCode: "USD",
-      items: trustedItems.map((item) => ({
-        name: `${item.name} — ${item.size.label}`.slice(0, 127),
-        quantity: item.quantity,
-        unitAmount: item.unitPrice.toFixed(2),
-      })),
+      items: trustedItems,
       shippingAmount: shippingFee.toFixed(2),
       taxAmount: tax.toFixed(2),
       discountAmount: discount.toFixed(2),
@@ -337,16 +311,18 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       id: paypalOrder.id,
       status: paypalOrder.status,
-      total: total.toFixed(2),
     });
   } catch (error) {
     console.error("Failed to create PayPal order:", error);
 
-    const message =
-      error instanceof Error
-        ? error.message
-        : "Unable to create the PayPal order.";
-
-    return NextResponse.json({ error: message }, { status: 400 });
+    return NextResponse.json(
+      {
+        error:
+          error instanceof Error
+            ? error.message
+            : "Unable to create the PayPal order.",
+      },
+      { status: 400 },
+    );
   }
 }

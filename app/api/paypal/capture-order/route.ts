@@ -1,5 +1,7 @@
+//api/paypal/capture-order
+
 import { NextRequest, NextResponse } from "next/server";
-import { Types } from "mongoose";
+import mongoose, { Types } from "mongoose";
 
 import { getSession } from "@/lib/server";
 import Order from "@/models/Order";
@@ -45,15 +47,17 @@ function isRecord(value: unknown): value is UnknownRecord {
   return typeof value === "object" && value !== null;
 }
 
-function roundMoney(value: number) {
-  return Math.round((value + Number.EPSILON) * 100) / 100;
-}
-
-function getString(value: unknown) {
+function getString(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-function normalizeMeasurements(value: unknown) {
+function roundMoney(value: number): number {
+  return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+function normalizeMeasurements(
+  value: unknown,
+): Record<string, string> | undefined {
   if (!isRecord(value)) {
     return undefined;
   }
@@ -66,20 +70,20 @@ function normalizeMeasurements(value: unknown) {
           ? measurement.trim()
           : String(measurement ?? "").trim(),
       ])
-      .filter(([key, measurement]) => key.length > 0 && measurement.length > 0),
+      .filter(([key, measurement]) => key && measurement)
+      .sort(([a], [b]) => a.localeCompare(b)),
   );
 
-  return Object.keys(measurements).length > 0 ? measurements : undefined;
+  return Object.keys(measurements).length ? measurements : undefined;
 }
 
-function parseRequestedSize(value: unknown): RequestedSize | null {
+function parseSize(value: unknown): RequestedSize | null {
   if (!isRecord(value)) {
     return null;
   }
 
   const label = getString(value.label);
   const isCustom = value.isCustom === true;
-
   const rawMeasurementType = getString(value.measurementType);
 
   const measurementType =
@@ -91,11 +95,7 @@ function parseRequestedSize(value: unknown): RequestedSize | null {
 
   const measurements = normalizeMeasurements(value.measurements);
 
-  if (!label) {
-    return null;
-  }
-
-  if (isCustom && (!measurementType || !measurements)) {
+  if (!label || (isCustom && (!measurementType || !measurements))) {
     return null;
   }
 
@@ -107,7 +107,7 @@ function parseRequestedSize(value: unknown): RequestedSize | null {
   };
 }
 
-function parseRequestedColor(value: unknown): RequestedColor | undefined {
+function parseColor(value: unknown): RequestedColor | undefined {
   if (!isRecord(value)) {
     return undefined;
   }
@@ -115,16 +115,16 @@ function parseRequestedColor(value: unknown): RequestedColor | undefined {
   const name = getString(value.name);
   const hex = getString(value.hex);
 
-  if (!name || !hex) {
-    return undefined;
-  }
-
-  return { name, hex };
+  return name && hex ? { name, hex } : undefined;
 }
 
-function parseRequestedItems(value: unknown): RequestedItem[] {
+function parseItems(value: unknown): RequestedItem[] {
   if (!Array.isArray(value) || value.length === 0) {
     throw new Error("Your cart is empty.");
+  }
+
+  if (value.length > 50) {
+    throw new Error("An order cannot contain more than 50 line items.");
   }
 
   return value.map((rawItem, index) => {
@@ -134,8 +134,8 @@ function parseRequestedItems(value: unknown): RequestedItem[] {
 
     const productId = getString(rawItem.productId);
     const quantity = Number(rawItem.quantity);
-    const size = parseRequestedSize(rawItem.size);
-    const color = parseRequestedColor(rawItem.color);
+    const size = parseSize(rawItem.size);
+    const color = parseColor(rawItem.color);
 
     if (!Types.ObjectId.isValid(productId)) {
       throw new Error(`Cart item ${index + 1} has an invalid product ID.`);
@@ -149,12 +149,7 @@ function parseRequestedItems(value: unknown): RequestedItem[] {
       throw new Error(`Cart item ${index + 1} has an invalid selected size.`);
     }
 
-    return {
-      productId,
-      quantity,
-      size,
-      color,
-    };
+    return { productId, quantity, size, color };
   });
 }
 
@@ -173,111 +168,101 @@ function parseShippingAddress(value: unknown): ShippingAddress {
     country: getString(value.country),
   };
 
-  if (Object.values(address).some((entry) => !entry)) {
+  if (Object.values(address).some((field) => !field)) {
     throw new Error("Please provide a complete shipping address.");
   }
 
   return address;
 }
 
-function getProductSizePrice(product: UnknownRecord, requestedLabel: string) {
+function getSizePrice(product: UnknownRecord, label: string): number {
   const sizes = Array.isArray(product.sizes) ? product.sizes : [];
 
-  const matchingSize = sizes.find((entry) => {
-    if (!isRecord(entry)) {
-      return false;
-    }
+  const size = sizes.find(
+    (entry) =>
+      isRecord(entry) &&
+      getString(entry.size).toLowerCase() === label.toLowerCase(),
+  );
 
-    return (
-      getString(entry.size).toLowerCase() === requestedLabel.toLowerCase()
-    );
-  });
-
-  if (!matchingSize || !isRecord(matchingSize)) {
-    return NaN;
-  }
-
-  return Number(matchingSize.price);
+  return isRecord(size) ? Number(size.price) : Number.NaN;
 }
 
-function validateProductColor(
+function validateColor(
   product: UnknownRecord,
   requestedColor?: RequestedColor,
-) {
+): RequestedColor | undefined {
   if (!requestedColor) {
     return undefined;
   }
 
   const colors = Array.isArray(product.colors) ? product.colors : [];
 
-  const matchingColor = colors.find((entry) => {
-    if (!isRecord(entry)) {
-      return false;
-    }
-
-    return (
+  const color = colors.find(
+    (entry) =>
+      isRecord(entry) &&
       getString(entry.hex).toLowerCase() ===
-      requestedColor.hex.toLowerCase()
-    );
-  });
+        requestedColor.hex.toLowerCase(),
+  );
 
-  if (!matchingColor || !isRecord(matchingColor)) {
+  if (!isRecord(color)) {
     throw new Error(
       `The selected color "${requestedColor.name}" is no longer available.`,
     );
   }
 
   return {
-    name: getString(matchingColor.name),
-    hex: getString(matchingColor.hex),
+    name: getString(color.name),
+    hex: getString(color.hex),
   };
 }
 
-function getCapturedAmount(paypalOrder: UnknownRecord) {
+function aggregateProductQuantities(items: RequestedItem[]) {
+  const totals = new Map<string, number>();
+
+  for (const item of items) {
+    totals.set(item.productId, (totals.get(item.productId) ?? 0) + item.quantity);
+  }
+
+  return totals;
+}
+
+function getCapturedAmount(paypalOrder: UnknownRecord): number {
   const purchaseUnits = Array.isArray(paypalOrder.purchase_units)
     ? paypalOrder.purchase_units
     : [];
 
-  const firstPurchaseUnit = purchaseUnits[0];
+  const purchaseUnit = purchaseUnits[0];
 
-  if (!isRecord(firstPurchaseUnit)) {
-    return NaN;
+  if (!isRecord(purchaseUnit) || !isRecord(purchaseUnit.payments)) {
+    return Number.NaN;
   }
 
-  const payments = isRecord(firstPurchaseUnit.payments)
-    ? firstPurchaseUnit.payments
-    : null;
-
-  const captures = payments && Array.isArray(payments.captures)
-    ? payments.captures
+  const captures = Array.isArray(purchaseUnit.payments.captures)
+    ? purchaseUnit.payments.captures
     : [];
 
   const capture = captures[0];
 
   if (!isRecord(capture) || !isRecord(capture.amount)) {
-    return NaN;
+    return Number.NaN;
   }
 
   return Number(capture.amount.value);
 }
 
-function getCaptureId(paypalOrder: UnknownRecord) {
+function getCaptureId(paypalOrder: UnknownRecord): string {
   const purchaseUnits = Array.isArray(paypalOrder.purchase_units)
     ? paypalOrder.purchase_units
     : [];
 
-  const firstPurchaseUnit = purchaseUnits[0];
+  const purchaseUnit = purchaseUnits[0];
 
-  if (!isRecord(firstPurchaseUnit)) {
+  if (!isRecord(purchaseUnit) || !isRecord(purchaseUnit.payments)) {
     return "";
   }
 
-  const payments = isRecord(firstPurchaseUnit.payments)
-    ? firstPurchaseUnit.payments
-    : null;
-
-  const captures = payments && Array.isArray(payments.captures)
-    ? payments.captures
+  const captures = Array.isArray(purchaseUnit.payments.captures)
+    ? purchaseUnit.payments.captures
     : [];
 
   const capture = captures[0];
@@ -306,15 +291,12 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const orderId = getString(body.orderId);
+    const paypalOrderId = getString(body.orderId);
     const shippingRateId = getString(body.shippingRateId);
-    const paymentMethod =
-      body.paymentMethod === "card" ? "card" : "paypal";
-
-    const requestedItems = parseRequestedItems(body.items);
+    const requestedItems = parseItems(body.items);
     const shippingAddress = parseShippingAddress(body.shippingAddress);
 
-    if (!orderId) {
+    if (!paypalOrderId) {
       return NextResponse.json(
         { error: "A PayPal order ID is required." },
         { status: 400 },
@@ -330,14 +312,18 @@ export async function POST(request: NextRequest) {
 
     await db.connect();
 
+    const ownerId = new Types.ObjectId(userId);
+
     const existingOrder = await Order.findOne({
-      "payment.transactionId": orderId,
+      userId: ownerId,
+      "payment.paypalOrderId": paypalOrderId,
+      "payment.status": "paid",
     }).lean();
 
     if (existingOrder) {
       return NextResponse.json({
         id: String(existingOrder._id),
-        paypalOrderId: orderId,
+        paypalOrderId,
         status: "COMPLETED",
       });
     }
@@ -350,78 +336,78 @@ export async function POST(request: NextRequest) {
     if (!shippingRate) {
       return NextResponse.json(
         { error: "The selected shipping rate is no longer available." },
-        { status: 400 },
+        { status: 409 },
       );
     }
 
-    const trustedItems = await Promise.all(
-      requestedItems.map(async (item, index) => {
-        const product = await Product.findById(item.productId).lean();
+    const quantityByProductId = aggregateProductQuantities(requestedItems);
 
-        if (!product) {
-          throw new Error(
-            `The product for cart item ${index + 1} was not found.`,
-          );
-        }
+    const products = await Product.find({
+      _id: {
+        $in: [...quantityByProductId.keys()].map(
+          (id) => new Types.ObjectId(id),
+        ),
+      },
+    }).lean();
 
-        const productData = product as UnknownRecord;
-
-        const name = getString(productData.name);
-        const slug = getString(productData.slug);
-        const sellerId = productData.addedBy;
-        const countInStock = Number(productData.countInStock);
-        const unitPrice = getProductSizePrice(productData, item.size.label);
-
-        if (!name || !slug || !sellerId) {
-          throw new Error(`Product ${item.productId} is incomplete.`);
-        }
-
-        if (!Number.isFinite(unitPrice) || unitPrice < 0) {
-          throw new Error(
-            `Size "${item.size.label}" is unavailable for "${name}".`,
-          );
-        }
-
-        if (!Number.isInteger(countInStock) || countInStock < item.quantity) {
-          throw new Error(`"${name}" no longer has enough stock.`);
-        }
-
-        const images = Array.isArray(productData.images)
-          ? productData.images
-          : [];
-
-        const firstImage = images.find(isRecord);
-
-        if (!firstImage || !isRecord(firstImage)) {
-          throw new Error(`"${name}" does not have a product image.`);
-        }
-
-        const imageUrl = getString(firstImage.url);
-        const imagePublicId = getString(firstImage.public_id);
-
-        if (!imageUrl) {
-          throw new Error(`"${name}" does not have a valid product image.`);
-        }
-
-        const color = validateProductColor(productData, item.color);
-
-        return {
-          productId: item.productId,
-          sellerId,
-          name,
-          slug,
-          image: {
-            url: imageUrl,
-            public_id: imagePublicId,
-          },
-          size: item.size,
-          color,
-          quantity: item.quantity,
-          unitPrice: roundMoney(unitPrice),
-          total: roundMoney(unitPrice * item.quantity),
-        };
-      }),
+    const productsById = new Map(
+      products.map((product) => [String(product._id), product as UnknownRecord]),
     );
+
+    const trustedItems = requestedItems.map((item, index) => {
+      const product = productsById.get(item.productId);
+
+      if (!product) {
+        throw new Error(
+          `The product for cart item ${index + 1} was not found.`,
+        );
+      }
+
+      const name = getString(product.name);
+      const slug = getString(product.slug);
+      const sellerId = product.addedBy;
+      const unitPrice = getSizePrice(product, item.size.label);
+      const requiredQuantity = quantityByProductId.get(item.productId) ?? 0;
+
+      if (!name || !slug || !sellerId) {
+        throw new Error(`Product ${item.productId} is incomplete.`);
+      }
+
+      if (!Number.isFinite(unitPrice) || unitPrice < 0) {
+        throw new Error(
+          `Size "${item.size.label}" is unavailable for "${name}".`,
+        );
+      }
+
+      const images = Array.isArray(product.images) ? product.images : [];
+      const firstImage = images.find(isRecord);
+
+      if (!isRecord(firstImage) || !getString(firstImage.url)) {
+        throw new Error(`"${name}" does not have a valid product image.`);
+      }
+
+      const stock = Number(product.countInStock);
+
+      if (!Number.isInteger(stock) || stock < requiredQuantity) {
+        throw new Error(`"${name}" no longer has enough stock.`);
+      }
+
+      return {
+        productId: new Types.ObjectId(item.productId),
+        sellerId: new Types.ObjectId(String(sellerId)),
+        name,
+        slug,
+        image: {
+          url: getString(firstImage.url),
+          public_id: getString(firstImage.public_id),
+        },
+        size: item.size,
+        color: validateColor(product, item.color),
+        quantity: item.quantity,
+        unitPrice: roundMoney(unitPrice),
+        total: roundMoney(unitPrice * item.quantity),
+      };
+    });
 
     const subtotal = roundMoney(
       trustedItems.reduce((sum, item) => sum + item.total, 0),
@@ -434,7 +420,16 @@ export async function POST(request: NextRequest) {
       subtotal + shippingFee + tax - discount,
     );
 
-    const paypalOrder = await capturePayPalOrder(orderId);
+    if (!Number.isFinite(shippingFee) || shippingFee < 0) {
+      throw new Error("The selected shipping rate has an invalid price.");
+    }
+
+    /*
+     * Capture happens before the database transaction because PayPal cannot
+     * participate in MongoDB transactions. We verify the exact paid amount
+     * before changing local inventory or saving the order.
+     */
+    const paypalOrder = await capturePayPalOrder(paypalOrderId);
 
     if (paypalOrder.status !== "COMPLETED") {
       throw new Error("PayPal did not complete the payment.");
@@ -442,7 +437,7 @@ export async function POST(request: NextRequest) {
 
     const paypalOrderData = paypalOrder as UnknownRecord;
     const capturedAmount = getCapturedAmount(paypalOrderData);
-    const captureId = getCaptureId(paypalOrderData);
+    const paypalCaptureId = getCaptureId(paypalOrderData);
 
     if (!Number.isFinite(capturedAmount)) {
       throw new Error("Unable to verify the captured PayPal amount.");
@@ -454,69 +449,102 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (!captureId) {
+    if (!paypalCaptureId) {
       throw new Error("PayPal did not return a capture transaction ID.");
     }
 
-    /*
-      Reduce stock only after PayPal capture succeeds.
-      Each update includes countInStock >= quantity, preventing overselling
-      if another buyer checks out at the same time.
-    */
-    for (const item of trustedItems) {
-      const stockUpdate = await Product.updateOne(
-        {
-          _id: item.productId,
-          countInStock: { $gte: item.quantity },
-        },
-        {
-          $inc: {
-            countInStock: -item.quantity,
-            sales: item.quantity,
+    const mongoSession = await mongoose.startSession();
+
+    try {
+      let createdOrderId = "";
+
+      await mongoSession.withTransaction(async () => {
+        const duplicate = await Order.findOne({
+          userId: ownerId,
+          "payment.paypalOrderId": paypalOrderId,
+        }).session(mongoSession);
+
+        if (duplicate) {
+          createdOrderId = duplicate._id.toString();
+          return;
+        }
+
+        for (const [productId, quantity] of quantityByProductId) {
+          const stockUpdate = await Product.updateOne(
+            {
+              _id: new Types.ObjectId(productId),
+              countInStock: { $gte: quantity },
+            },
+            {
+              $inc: {
+                countInStock: -quantity,
+                sales: quantity,
+              },
+            },
+            {
+              session: mongoSession,
+            },
+          );
+
+          if (stockUpdate.modifiedCount !== 1) {
+            throw new Error(
+              "An item sold out while payment was being processed. Please contact support with your PayPal order ID.",
+            );
+          }
+        }
+
+        const [order] = await Order.create(
+          [
+            {
+              userId: ownerId,
+              items: trustedItems,
+              subtotal,
+              tax,
+              shippingFee,
+              discount,
+              total: expectedTotal,
+              payment: {
+                method: "paypal",
+                source: "paypal",
+                status: "paid",
+                paypalOrderId,
+                paypalCaptureId,
+                paidAt: new Date(),
+              },
+              shippingAddress,
+              fulfillment: {
+                status: "pending",
+              },
+            },
+          ],
+          {
+            session: mongoSession,
           },
-        },
-      );
-
-      if (stockUpdate.modifiedCount !== 1) {
-        throw new Error(
-          `"${item.name}" sold out while payment was being processed. Contact support with PayPal order ${orderId}.`,
         );
-      }
+
+        createdOrderId = order._id.toString();
+      });
+
+      return NextResponse.json({
+        id: createdOrderId,
+        paypalOrderId,
+        paypalCaptureId,
+        status: "COMPLETED",
+      });
+    } finally {
+      await mongoSession.endSession();
     }
-
-    const order = await Order.create({
-      userId,
-      items: trustedItems,
-      subtotal,
-      tax,
-      shippingFee,
-      discount,
-      total: expectedTotal,
-      payment: {
-        method: paymentMethod,
-        status: "paid",
-        transactionId: orderId,
-      },
-      shippingAddress,
-      fulfillment: {
-        status: "pending",
-      },
-    });
-
-    return NextResponse.json({
-      id: String(order._id),
-      paypalOrderId: orderId,
-      captureId,
-      status: "COMPLETED",
-    });
   } catch (error) {
     console.error("Failed to capture PayPal order:", error);
 
-    const message =
-      error instanceof Error
-        ? error.message
-        : "Unable to capture the PayPal order.";
-
-    return NextResponse.json({ error: message }, { status: 400 });
+    return NextResponse.json(
+      {
+        error:
+          error instanceof Error
+            ? error.message
+            : "Unable to capture the PayPal payment.",
+      },
+      { status: 400 },
+    );
   }
 }

@@ -27,24 +27,6 @@ export default function LoginPage() {
   const isValidEmail = (value: string) =>
     /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 
-  const trackLogin = async (userEmail: string) => {
-    const response = await fetch("/api/activity/login", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        email: userEmail.trim(),
-      }),
-    });
-
-    const data = await response.json().catch(() => null);
-
-    if (!response.ok || !data?.ok) {
-      throw new Error(data?.message || "Failed to record login activity.");
-    }
-  };
-
   const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
@@ -82,8 +64,6 @@ export default function LoginPage() {
         setLoginError(result.error.message || "Invalid login credentials.");
         return;
       }
-
-      await trackLogin(normalizedEmail);
 
       toast.success("Login successful!");
       router.refresh();

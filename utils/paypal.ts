@@ -17,21 +17,31 @@ const paypalBaseUrl =
     ? "https://api-m.paypal.com"
     : "https://api-m.sandbox.paypal.com";
 
-function formatMoney(value: number) {
-  return value.toFixed(2);
-}
-
 function getPayPalCredentials() {
   const clientId = process.env.PAYPAL_CLIENT_ID?.trim();
   const clientSecret = process.env.PAYPAL_CLIENT_SECRET?.trim();
 
   if (!clientId || !clientSecret) {
     throw new Error(
-      "Missing PAYPAL_CLIENT_ID or PAYPAL_CLIENT_SECRET in .env.local.",
+      "Missing PAYPAL_CLIENT_ID or PAYPAL_CLIENT_SECRET environment variables.",
     );
   }
 
   return { clientId, clientSecret };
+}
+
+function toCents(value: string | number): number {
+  const amount = Number(value);
+
+  if (!Number.isFinite(amount) || amount < 0) {
+    throw new Error("Invalid checkout amount.");
+  }
+
+  return Math.round((amount + Number.EPSILON) * 100);
+}
+
+function fromCents(cents: number): string {
+  return (cents / 100).toFixed(2);
 }
 
 export async function getPayPalAccessToken(): Promise<string> {
@@ -54,7 +64,7 @@ export async function getPayPalAccessToken(): Promise<string> {
   const data = await response.json().catch(() => null);
 
   if (!response.ok || !data?.access_token) {
-    console.error("PayPal token response:", {
+    console.error("PayPal token error:", {
       status: response.status,
       error: data?.error,
       errorDescription: data?.error_description,
@@ -84,7 +94,7 @@ async function paypalFetch(path: string, options: RequestInit = {}) {
   const data = await response.json().catch(() => null);
 
   if (!response.ok) {
-    console.error("PayPal API response:", {
+    console.error("PayPal API error:", {
       status: response.status,
       name: data?.name,
       message: data?.message,
@@ -107,40 +117,43 @@ export async function createPayPalOrder({
   taxAmount = "0.00",
   discountAmount = "0.00",
 }: CreatePayPalOrderInput) {
-  if (items.length === 0) {
+  if (!items.length) {
     throw new Error("Cannot create a PayPal order with an empty cart.");
   }
 
-  const formattedItems = items.map((item) => ({
-    name: item.name.slice(0, 127),
-    quantity: String(item.quantity),
-    unit_amount: {
-      currency_code: currencyCode,
-      value: item.unitAmount,
-    },
-  }));
+  const formattedItems = items.map((item) => {
+    if (
+      !Number.isInteger(item.quantity) ||
+      item.quantity < 1 ||
+      !item.name.trim()
+    ) {
+      throw new Error("Invalid item in checkout.");
+    }
 
-  const itemTotal = formattedItems.reduce(
+    return {
+      name: item.name.trim().slice(0, 127),
+      quantity: String(item.quantity),
+      unit_amount: {
+        currency_code: currencyCode,
+        value: fromCents(toCents(item.unitAmount)),
+      },
+    };
+  });
+
+  const itemTotalCents = formattedItems.reduce(
     (sum, item) =>
-      sum + Number(item.unit_amount.value) * Number(item.quantity),
+      sum + toCents(item.unit_amount.value) * Number(item.quantity),
     0,
   );
 
-  const shipping = Number(shippingAmount);
-  const tax = Number(taxAmount);
-  const discount = Number(discountAmount);
+  const shippingCents = toCents(shippingAmount);
+  const taxCents = toCents(taxAmount);
+  const discountCents = toCents(discountAmount);
 
-  if (
-    !Number.isFinite(shipping) ||
-    !Number.isFinite(tax) ||
-    !Number.isFinite(discount)
-  ) {
-    throw new Error("Invalid checkout amount.");
-  }
+  const totalCents =
+    itemTotalCents + shippingCents + taxCents - discountCents;
 
-  const total = itemTotal + shipping + tax - discount;
-
-  if (total < 0) {
+  if (totalCents < 0) {
     throw new Error("Order total cannot be negative.");
   }
 
@@ -156,23 +169,23 @@ export async function createPayPalOrder({
         {
           amount: {
             currency_code: currencyCode,
-            value: formatMoney(total),
+            value: fromCents(totalCents),
             breakdown: {
               item_total: {
                 currency_code: currencyCode,
-                value: formatMoney(itemTotal),
+                value: fromCents(itemTotalCents),
               },
               shipping: {
                 currency_code: currencyCode,
-                value: formatMoney(shipping),
+                value: fromCents(shippingCents),
               },
               tax_total: {
                 currency_code: currencyCode,
-                value: formatMoney(tax),
+                value: fromCents(taxCents),
               },
               discount: {
                 currency_code: currencyCode,
-                value: formatMoney(discount),
+                value: fromCents(discountCents),
               },
             },
           },
@@ -184,16 +197,21 @@ export async function createPayPalOrder({
 }
 
 export async function capturePayPalOrder(orderId: string) {
-  if (!orderId?.trim()) {
+  const normalizedOrderId = orderId.trim();
+
+  if (!normalizedOrderId) {
     throw new Error("Missing PayPal order ID.");
   }
 
-  return paypalFetch(`/v2/checkout/orders/${orderId}/capture`, {
-    method: "POST",
-    headers: {
-      "PayPal-Request-Id": crypto.randomUUID(),
-      Prefer: "return=representation",
+  return paypalFetch(
+    `/v2/checkout/orders/${encodeURIComponent(normalizedOrderId)}/capture`,
+    {
+      method: "POST",
+      headers: {
+        "PayPal-Request-Id": crypto.randomUUID(),
+        Prefer: "return=representation",
+      },
+      body: JSON.stringify({}),
     },
-    body: JSON.stringify({}),
-  });
+  );
 }

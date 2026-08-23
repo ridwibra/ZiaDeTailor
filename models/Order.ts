@@ -140,21 +140,53 @@ const orderItemSchema = new Schema(
 
 const paymentSchema = new Schema(
   {
+    /*
+     * Both wallet and Card Fields use the PayPal Orders API.
+     * `source` tells the admin which checkout UI was used.
+     */
     method: {
+      type: String,
+      enum: ["paypal"],
+      required: true,
+      default: "paypal",
+    },
+
+    source: {
       type: String,
       enum: ["paypal", "card"],
       required: true,
+      default: "paypal",
     },
 
     status: {
       type: String,
       enum: ["pending", "paid", "failed", "refunded"],
       default: "pending",
+      required: true,
     },
 
-    transactionId: {
+    paypalOrderId: {
       type: String,
       trim: true,
+      default: undefined,
+    },
+
+    paypalCaptureId: {
+      type: String,
+      trim: true,
+      default: undefined,
+    },
+
+    paidAt: {
+      type: Date,
+      default: undefined,
+    },
+
+    failureReason: {
+      type: String,
+      trim: true,
+      maxlength: 1000,
+      default: undefined,
     },
   },
   {
@@ -338,6 +370,22 @@ const orderSchema = new Schema(
 orderSchema.index({ userId: 1, createdAt: -1 });
 orderSchema.index({ "fulfillment.status": 1, createdAt: -1 });
 orderSchema.index({ "payment.status": 1, createdAt: -1 });
+
+orderSchema.index(
+  { "payment.paypalOrderId": 1 },
+  {
+    unique: true,
+    sparse: true,
+  },
+);
+
+orderSchema.index(
+  { "payment.paypalCaptureId": 1 },
+  {
+    unique: true,
+    sparse: true,
+  },
+);
 
 const Order = models.Order || model("Order", orderSchema);
 
