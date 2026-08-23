@@ -1,42 +1,57 @@
+import type { Metadata } from "next";
+
 import { SITE_NAME, SITE_URL } from "@/utils/constants";
 import "./globals.css";
 import { Toaster } from "sonner";
 import ClientThemeProvider from "@/components/shared/ClientThemeProvider";
 
-// Global SEO defaults
-export const metadata = {
+export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
+
   title: {
-    default: SITE_NAME,
+    default: `${SITE_NAME} | Custom Tailoring & African Fashion`,
     template: `%s | ${SITE_NAME}`,
   },
-  description: `${SITE_NAME} – Authentic African fashion, crafted with pride and brought to Columbus. Discover vibrant prints, handmade designs, and timeless styles that celebrate culture, confidence, and creativity.`,
+
+  description:
+    "ZiaDeTailor offers custom tailoring, alterations, embroidery, African-inspired fashion, and bespoke garments made for your perfect fit.",
+
   keywords: [
     SITE_NAME,
-    "tailor",
+    "custom tailor",
+    "tailoring",
     "seamstress",
-    "fashion",
     "fashion designer",
-    "couture",
-    "shirt",
-    "trousers",
-    "african wear",
+    "bespoke clothing",
+    "African fashion",
+    "African wear",
     "batakari",
     "jalabia",
-    "political suit",
+    "embroidery",
+    "alterations",
+    "Columbus Ohio tailor",
   ],
+
   openGraph: {
     type: "website",
     siteName: SITE_NAME,
-    title: SITE_NAME,
-    description: `${SITE_NAME} – Authentic African fashion, crafted with pride and brought to Columbus. Discover vibrant prints, handmade designs, and timeless styles that celebrate culture, confidence, and creativity`,
+    title: `${SITE_NAME} | Custom Tailoring & African Fashion`,
+    description:
+      "Discover custom tailoring, African-inspired fashion, alterations, embroidery, and bespoke garments by ZiaDeTailor.",
     url: SITE_URL,
-    images: [`${SITE_URL}/images/logo.jpeg`],
+    images: [
+      {
+        url: "/images/logo.jpeg",
+        alt: `${SITE_NAME} logo`,
+      },
+    ],
   },
+
   robots: {
     index: true,
     follow: true,
   },
+
   alternates: {
     canonical: SITE_URL,
   },
@@ -49,7 +64,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <body suppressHydrationWarning={true} className="">
+      <body suppressHydrationWarning className="">
         <Toaster
           position="top-right"
           theme="system"
@@ -58,6 +73,7 @@ export default function RootLayout({
           visibleToasts={1}
           closeButton
         />
+
         <ClientThemeProvider>{children}</ClientThemeProvider>
       </body>
     </html>
