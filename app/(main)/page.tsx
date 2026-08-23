@@ -14,7 +14,7 @@ export default async function HomePage({
   const params = searchParams ? await searchParams : {};
 
   return (
-    <div className="space-y-12 px-2">
+    <main className="min-h-screen space-y-12 bg-gray-50 px-2 pt-28 dark:bg-gray-950 sm:px-4 sm:pt-20 lg:px-6">
       <HomeBanner />
 
       <ProductList
@@ -23,6 +23,6 @@ export default async function HomePage({
         query={params.query || ""}
         subcategory={params.subcategory || ""}
       />
-    </div>
+    </main>
   );
 }
