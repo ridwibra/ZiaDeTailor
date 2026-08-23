@@ -37,13 +37,25 @@ const Navbar = () => {
   const [search, setSearch] = useState("");
   const [sessionFailed, setSessionFailed] = useState(false);
 
+  const sessionResult = authClient.useSession();
+
+  const session = sessionFailed ? null : sessionResult.data;
+  const user = session?.user as (UserType & { id: string }) | undefined;
+
   const cartItemsCount = useStore((state) =>
     state.cartItems.reduce((total, item) => total + item.quantity, 0),
   );
 
-  const sessionResult = authClient.useSession();
-  const session = sessionFailed ? null : sessionResult.data;
-  const user = session?.user as (UserType & { id: string }) | undefined;
+  const clearItems = useStore((state) => state.clearItems);
+
+  /*
+   * Do not show any cart count until Better Auth has resolved the session.
+   * A cart badge is visible only when an authenticated user exists.
+   */
+  const sessionIsLoading =
+    !sessionFailed && !sessionResult.data && !sessionResult.error;
+
+  const visibleCartItemsCount = !sessionIsLoading && user ? cartItemsCount : 0;
 
   const role = user?.role;
   const canAccessAdmin = role === "admin" || role === "staff";
@@ -74,26 +86,35 @@ const Navbar = () => {
     setTheme(theme === "dark" ? "light" : "dark");
   };
 
-  const isDark = mounted && theme === "dark";
-
   const handleLogout = async () => {
     try {
       await authClient.signOut({
         fetchOptions: {
           onSuccess: () => {
+            clearItems();
             setShowDropdown(false);
+            router.refresh();
             router.push("/login");
           },
         },
       });
     } catch (error) {
       console.error("Logout failed:", error);
+
+      /*
+       * Clear the client cart even if the sign-out request fails, so a
+       * following user on this browser cannot see the previous cart.
+       */
+      clearItems();
+      setShowDropdown(false);
+      router.refresh();
       router.push("/login");
     }
   };
 
   const avatarUrl = user?.avatar?.image_url || user?.image || null;
   const firstName = user?.name?.trim().split(/\s+/)[0] || "User";
+  const isDark = mounted && theme === "dark";
 
   return (
     <nav className="fixed left-0 top-0 z-50 flex w-full items-center justify-between border-b border-gray-200 bg-white px-4 py-2 dark:border-gray-700 dark:bg-gray-900">
@@ -135,9 +156,9 @@ const Navbar = () => {
         <Link href="/cart" className="relative" aria-label="Shopping cart">
           <ShoppingCart className="h-5 w-5 text-gray-600 transition-colors dark:text-gray-300" />
 
-          {cartItemsCount > 0 && (
+          {visibleCartItemsCount > 0 && (
             <span className="absolute -right-2 -top-2 rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
-              {cartItemsCount}
+              {visibleCartItemsCount}
             </span>
           )}
         </Link>
@@ -165,7 +186,7 @@ const Navbar = () => {
           />
         </button>
 
-        {session ? (
+        {sessionIsLoading ? null : user ? (
           <div className="relative">
             <button
               type="button"
@@ -178,7 +199,7 @@ const Navbar = () => {
                 <div className="relative h-8 w-8 overflow-hidden rounded-full border border-gray-200 dark:border-gray-700">
                   <Image
                     src={avatarUrl}
-                    alt={user?.name || "User"}
+                    alt={user.name || "User"}
                     fill
                     sizes="32px"
                     className="object-cover"
