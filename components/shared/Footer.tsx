@@ -32,6 +32,13 @@ const Footer = () => {
           </p>
 
           <Link
+            href="/about"
+            className="text-gray-700 transition-colors hover:text-blue-600 hover:underline dark:text-gray-300 dark:hover:text-blue-400"
+          >
+            About, shipping & returns
+          </Link>
+
+          <Link
             href="/shippingrates"
             className="text-gray-700 transition-colors hover:text-blue-600 hover:underline dark:text-gray-300 dark:hover:text-blue-400"
           >
@@ -72,22 +79,22 @@ const Footer = () => {
             Address:
           </p>
 
-          <p className="text-center leading-tight text-gray-700 dark:text-gray-300 md:text-left">
+          <address className="text-center not-italic leading-tight text-gray-700 dark:text-gray-300 md:text-left">
             1556 Brookeville Avenue
             <br />
             Columbus, OH 43229
             <br />
             USA
-          </p>
+          </address>
 
-          <Link
+          <a
             href="https://www.google.com/maps/place/40%C2%B006'21.9%22N+82%C2%B058'37.3%22W/@40.1060715,-82.9795875,17z/data=!3m1!4b1!4m4!3m3!8m2!3d40.1060715!4d-82.9770126?hl=en&entry=ttu&g_ep=EgoyMDI2MDcyNy4wIKXMDSoASAFQAw%3D%3D"
             target="_blank"
             rel="noopener noreferrer"
             className="text-blue-600 transition-colors hover:underline dark:text-blue-400"
           >
             View on Google Maps
-          </Link>
+          </a>
         </div>
       </div>
     </footer>
