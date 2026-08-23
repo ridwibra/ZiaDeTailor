@@ -7,10 +7,10 @@ import { SITE_NAME } from "@/utils/constants";
 
 export const metadata: Metadata = {
   title: {
-    default: `${SITE_NAME} – languages of the world`,
+    default: `${SITE_NAME} – Your one‑stop shop for all your tailoring needs`,
     template: `%s | ${SITE_NAME}`,
   },
-  description: `${SITE_NAME} to make languages visible`,
+  description: `${SITE_NAME} offers premium custom tailoring, alterations, embroidery, and bespoke fashion designs. Discover high‑quality craftsmanship, African-inspired styles, and perfectly fitted garments made just for you.`,
 };
 
 export default function MainLayout({
