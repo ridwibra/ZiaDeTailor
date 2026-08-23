@@ -1,14 +1,14 @@
 "use client";
 
-import Image from "next/image";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
-import { Autoplay, Navigation, Pagination } from "swiper/modules";
+import Image from "next/image";
 import { Swiper, SwiperSlide } from "swiper/react";
+import { Autoplay, Pagination, Navigation } from "swiper/modules";
 
 import "swiper/css";
-import "swiper/css/navigation";
 import "swiper/css/pagination";
+import "swiper/css/navigation";
 
 type Banner = {
   _id: string;
@@ -20,11 +20,10 @@ type Banner = {
   createdAt: string;
   image?: {
     url?: string;
-    public_id?: string;
   };
 };
 
-const sortBanners = (items: Banner[]): Banner[] => {
+function sortBanners(items: Banner[]): Banner[] {
   return [...items]
     .filter(
       (banner) =>
@@ -34,9 +33,8 @@ const sortBanners = (items: Banner[]): Banner[] => {
     )
     .sort((a, b) => {
       /*
-       * `order` is optional in the client response type, even though the
-       * Mongoose schema normally creates it. Convert both values to real
-       * numbers before comparing, so TypeScript cannot see `undefined`.
+       * `order` can be missing from legacy/API response records.
+       * Both resulting values are guaranteed numbers.
        */
       const aOrder =
         typeof a.order === "number" && Number.isFinite(a.order)
@@ -52,162 +50,119 @@ const sortBanners = (items: Banner[]): Banner[] => {
         return aOrder - bOrder;
       }
 
-      const aCreatedAt = new Date(a.createdAt).getTime();
-      const bCreatedAt = new Date(b.createdAt).getTime();
-
-      return bCreatedAt - aCreatedAt;
+      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
     });
-};
+}
 
 export default function HomeBanner() {
   const [banners, setBanners] = useState<Banner[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-
-  const fetchBanners = useCallback(async (signal?: AbortSignal) => {
-    try {
-      setLoading(true);
-      setError("");
-
-      const response = await fetch("/api/banner", {
-        method: "GET",
-        headers: {
-          Accept: "application/json",
-        },
-        cache: "no-store",
-        signal,
-      });
-
-      const contentType = response.headers.get("content-type") ?? "";
-
-      if (!response.ok) {
-        const message = await response.text().catch(() => "");
-
-        throw new Error(
-          message || `Unable to load banners (${response.status}).`,
-        );
-      }
-
-      if (!contentType.includes("application/json")) {
-        const responseText = await response.text().catch(() => "");
-
-        throw new Error(
-          `Banner endpoint returned non-JSON content: ${responseText.slice(
-            0,
-            120,
-          )}`,
-        );
-      }
-
-      const data: unknown = await response.json();
-
-      const rawBanners =
-        typeof data === "object" &&
-        data !== null &&
-        "banners" in data &&
-        Array.isArray(data.banners)
-          ? (data.banners as Banner[])
-          : [];
-
-      setBanners(sortBanners(rawBanners));
-    } catch (error) {
-      if (error instanceof DOMException && error.name === "AbortError") {
-        return;
-      }
-
-      console.error("Failed to load banners:", error);
-
-      setError(
-        error instanceof Error ? error.message : "Unable to load banners.",
-      );
-
-      setBanners([]);
-    } finally {
-      if (!signal?.aborted) {
-        setLoading(false);
-      }
-    }
-  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
 
-    void fetchBanners(controller.signal);
+    const fetchBanners = async () => {
+      try {
+        const res = await fetch("/api/banner", {
+          method: "GET",
+          headers: {
+            Accept: "application/json",
+          },
+          cache: "no-store",
+          signal: controller.signal,
+        });
+
+        const contentType = res.headers.get("content-type") || "";
+
+        if (!res.ok) {
+          const errorText = await res.text().catch(() => "");
+
+          throw new Error(
+            errorText || `Failed to load banners (${res.status})`,
+          );
+        }
+
+        if (!contentType.includes("application/json")) {
+          const text = await res.text().catch(() => "");
+
+          throw new Error(`Expected JSON, got: ${text.slice(0, 80)}`);
+        }
+
+        const data: unknown = await res.json();
+
+        const rawBanners =
+          typeof data === "object" &&
+          data !== null &&
+          "banners" in data &&
+          Array.isArray(data.banners)
+            ? (data.banners as Banner[])
+            : [];
+
+        setBanners(sortBanners(rawBanners));
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") {
+          return;
+        }
+
+        console.error("Failed to load banners:", error);
+        setBanners([]);
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+      }
+    };
+
+    void fetchBanners();
 
     return () => controller.abort();
-  }, [fetchBanners]);
+  }, []);
 
-  const bannerFrameClassName =
-    "relative aspect-[16/9] w-full overflow-hidden rounded-xl bg-gray-950 sm:aspect-[5/2] lg:aspect-[21/9]";
+  const bannerClassName =
+    "w-full aspect-[4/3] overflow-hidden rounded-xl bg-black sm:aspect-[16/9] lg:aspect-[2/1] xl:aspect-[21/9]";
 
   if (loading) {
     return (
-      <section
-        className={bannerFrameClassName}
-        aria-label="Loading promotional banners"
+      <div
+        className={`flex items-center justify-center bg-gray-100 ${bannerClassName}`}
       >
-        <div className="absolute inset-0 flex items-center justify-center bg-gray-100 dark:bg-gray-800">
-          <p className="text-sm text-gray-500 dark:text-gray-400">
-            Loading banners...
-          </p>
-        </div>
-      </section>
+        <p className="text-gray-500">Loading banners...</p>
+      </div>
     );
   }
 
-  if (error || banners.length === 0) {
+  if (!banners.length) {
     return (
-      <section
-        className={bannerFrameClassName}
-        aria-label="Promotional banners"
+      <div
+        className={`flex items-center justify-center bg-gray-100 ${bannerClassName}`}
       >
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-gray-100 px-4 text-center dark:bg-gray-800">
-          <p className="text-sm text-gray-500 dark:text-gray-400">
-            {error || "No banners are available right now."}
-          </p>
-
-          <button
-            type="button"
-            onClick={() => void fetchBanners()}
-            className="rounded-md bg-gray-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-gray-700 focus:outline-none focus:ring-4 focus:ring-gray-500/30 dark:bg-white dark:text-gray-900 dark:hover:bg-gray-200"
-          >
-            Try again
-          </button>
-        </div>
-      </section>
+        <p className="text-gray-500">No banners available</p>
+      </div>
     );
   }
 
   return (
-    <section className="w-full" aria-label="Promotional banners">
+    <section className="w-full">
       <Swiper
         /*
-         * Recreate Swiper when the API gives a new slide list. This avoids
-         * stale slide/loop state after asynchronously loading banners.
+         * The key makes Swiper rebuild after async banner data arrives,
+         * preventing stale loop/slide state.
          */
         key={banners.map((banner) => banner._id).join("-")}
         modules={[Autoplay, Pagination, Navigation]}
         slidesPerView={1}
         spaceBetween={0}
+        autoplay={{
+          delay: 3500,
+          disableOnInteraction: false,
+        }}
+        pagination={{ clickable: true }}
+        navigation={banners.length > 1}
         loop={banners.length > 1}
         watchOverflow
         observer
         observeParents
-        autoplay={
-          banners.length > 1
-            ? {
-                delay: 4500,
-                disableOnInteraction: false,
-                pauseOnMouseEnter: true,
-              }
-            : false
-        }
-        pagination={{
-          clickable: true,
-          dynamicBullets: true,
-        }}
-        navigation={banners.length > 1}
-        className={`${bannerFrameClassName} home-banner-swiper`}
+        className={bannerClassName}
       >
         {banners.map((banner, index) => {
           const imageUrl = banner.image?.url;
@@ -218,79 +173,42 @@ export default function HomeBanner() {
 
           return (
             <SwiperSlide key={banner._id}>
-              <article className="relative h-full w-full">
+              <div className="relative h-full w-full bg-black">
                 <Image
                   src={imageUrl}
-                  alt={banner.title || "CrowdLang promotion"}
+                  alt={banner.title || "Banner image"}
                   fill
                   sizes="100vw"
+                  className="object-contain"
                   priority={index === 0}
                   loading={index === 0 ? "eager" : "lazy"}
-                  className="object-cover object-center"
                 />
 
-                <div className="absolute inset-0 bg-gradient-to-r from-black/65 via-black/30 to-black/10" />
+                <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/40 px-4 text-center text-white">
+                  <h2 className="mb-2 text-2xl font-bold sm:text-3xl md:text-4xl lg:text-5xl">
+                    {banner.title}
+                  </h2>
 
-                <div className="absolute inset-0 flex items-center px-5 py-8 sm:px-8 md:px-12 lg:px-16">
-                  <div className="max-w-[85%] text-left text-white sm:max-w-xl">
-                    {banner.title && (
-                      <h2 className="text-2xl font-bold leading-tight drop-shadow sm:text-3xl md:text-4xl lg:text-5xl">
-                        {banner.title}
-                      </h2>
-                    )}
+                  {banner.subtitle && (
+                    <p className="max-w-3xl text-base sm:text-lg md:text-xl lg:text-2xl">
+                      {banner.subtitle}
+                    </p>
+                  )}
 
-                    {banner.subtitle && (
-                      <p className="mt-2 text-sm leading-relaxed text-white/95 drop-shadow sm:mt-3 sm:text-base md:text-lg lg:text-xl">
-                        {banner.subtitle}
-                      </p>
-                    )}
-
-                    {banner.link && (
-                      <Link
-                        href={banner.link}
-                        className="mt-4 inline-flex rounded-md bg-white px-4 py-2 text-sm font-semibold text-gray-950 shadow transition hover:bg-gray-200 focus:outline-none focus:ring-4 focus:ring-white/40 sm:mt-5 sm:px-5 sm:py-2.5"
-                      >
-                        Explore now
-                      </Link>
-                    )}
-                  </div>
+                  {banner.link && (
+                    <Link
+                      href={banner.link}
+                      className="mt-4 inline-block rounded-md bg-white px-4 py-2 text-sm font-semibold text-black shadow transition hover:bg-gray-200 sm:px-6 sm:text-base"
+                    >
+                      Explore Now
+                    </Link>
+                  )}
                 </div>
-              </article>
+              </div>
             </SwiperSlide>
           );
         })}
       </Swiper>
-
-      <style jsx global>{`
-        .home-banner-swiper .swiper-button-next,
-        .home-banner-swiper .swiper-button-prev {
-          color: white;
-          text-shadow: 0 1px 4px rgb(0 0 0 / 70%);
-        }
-
-        .home-banner-swiper .swiper-button-next::after,
-        .home-banner-swiper .swiper-button-prev::after {
-          font-size: 1.5rem;
-          font-weight: 700;
-        }
-
-        .home-banner-swiper .swiper-pagination-bullet {
-          background: white;
-          opacity: 0.55;
-        }
-
-        .home-banner-swiper .swiper-pagination-bullet-active {
-          background: white;
-          opacity: 1;
-        }
-
-        @media (max-width: 639px) {
-          .home-banner-swiper .swiper-button-next,
-          .home-banner-swiper .swiper-button-prev {
-            display: none;
-          }
-        }
-      `}</style>
     </section>
   );
 }
