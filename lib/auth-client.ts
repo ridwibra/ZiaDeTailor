@@ -1,8 +1,9 @@
 // lib/auth-client.ts
+
 import { createAuthClient } from "better-auth/react";
 
+const baseURL = process.env.BETTER_AUTH_URL?.trim().replace(/\/+$/, "");
 
 export const authClient = createAuthClient({
-  // Use public env variable for client-side access
-  baseURL: process.env.NEXT_PUBLIC_BETTER_AUTH_URL,
+  ...(baseURL ? { baseURL } : {}),
 });
