@@ -14,7 +14,7 @@ export const metadata: Metadata = {
     "Learn about ZiaDeTailor, our shipping process, and our returns and refund policy.",
 };
 
-const SUPPORT_EMAIL = "support@ziadetailor.com";
+const SUPPORT_EMAIL = "ziadetailor@gmail.com";
 
 const SectionHeading = ({
   icon,
