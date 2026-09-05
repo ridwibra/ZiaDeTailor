@@ -1,4 +1,4 @@
-// app/api/products/route.ts
+// app/api/product/route.ts
 import { NextRequest, NextResponse } from "next/server";
 import mongoose, { Types } from "mongoose";
 
@@ -336,9 +336,7 @@ export async function POST(req: NextRequest) {
       },
       { status: 500 },
     );
-  } finally {
-    await db.disconnect();
-  }
+  } 
 }
 
 export async function GET() {
@@ -371,7 +369,5 @@ export async function GET() {
       },
       { status: 500 },
     );
-  } finally {
-    await db.disconnect();
-  }
+  } 
 }

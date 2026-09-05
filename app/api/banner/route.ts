@@ -223,9 +223,7 @@ export async function POST(req: NextRequest) {
       },
       { status: 500 },
     );
-  } finally {
-    await db.disconnect();
-  }
+  } 
 }
 
 export async function GET() {
@@ -258,7 +256,5 @@ export async function GET() {
       },
       { status: 500 },
     );
-  } finally {
-    await db.disconnect();
   }
 }

@@ -36,6 +36,8 @@ type SavedAddress = ShippingFormValues & {
 
 type ShippingRate = SelectedShippingRate;
 
+const TAX_RATE = 0.08;
+
 const emptyForm: ShippingFormValues = {
   fullName: "",
   street: "",
@@ -45,6 +47,10 @@ const emptyForm: ShippingFormValues = {
   country: "",
   phone: "",
 };
+
+function roundMoney(value: number) {
+  return Math.round((value + Number.EPSILON) * 100) / 100;
+}
 
 function formatCurrency(value: number) {
   return new Intl.NumberFormat("en-US", {
@@ -82,7 +88,12 @@ export default function ShippingScreen() {
 
   const subtotal = useMemo(
     () =>
-      cartItems.reduce((total, item) => total + item.quantity * item.price, 0),
+      roundMoney(
+        cartItems.reduce(
+          (total, item) => total + item.quantity * item.price,
+          0,
+        ),
+      ),
     [cartItems],
   );
 
@@ -90,8 +101,15 @@ export default function ShippingScreen() {
     rates.find((rate) => rate._id === selectedRateId) ??
     (shippingRate && shippingRate._id === selectedRateId ? shippingRate : null);
 
-  const shippingCost = selectedRate?.price ?? 0;
-  const orderTotal = subtotal + shippingCost;
+  const shippingCost = roundMoney(selectedRate?.price ?? 0);
+
+  /*
+   * Tax is calculated only from product subtotal.
+   * Shipping is not part of the taxable amount under this current rule.
+   */
+  const taxAmount = roundMoney(subtotal * TAX_RATE);
+
+  const orderTotal = roundMoney(subtotal + shippingCost + taxAmount);
 
   const filteredRates = useMemo(() => {
     const query = shippingSearch.trim().toLowerCase();
@@ -122,7 +140,6 @@ export default function ShippingScreen() {
     }
 
     document.addEventListener("mousedown", closeShippingPickerOnOutsideClick);
-
     document.addEventListener("touchstart", closeShippingPickerOnOutsideClick);
 
     return () => {
@@ -130,7 +147,6 @@ export default function ShippingScreen() {
         "mousedown",
         closeShippingPickerOnOutsideClick,
       );
-
       document.removeEventListener(
         "touchstart",
         closeShippingPickerOnOutsideClick,
@@ -165,13 +181,13 @@ export default function ShippingScreen() {
           cache: "no-store",
         });
 
-        const data = await response.json();
+        const data = await response.json().catch(() => null);
 
         if (!response.ok) {
-          throw new Error(data.message || "Unable to load saved addresses.");
+          throw new Error(data?.message || "Unable to load saved addresses.");
         }
 
-        const addresses = Array.isArray(data.addresses)
+        const addresses = Array.isArray(data?.addresses)
           ? (data.addresses as SavedAddress[])
           : [];
 
@@ -378,10 +394,10 @@ export default function ShippingScreen() {
       }),
     });
 
-    const data = await response.json();
+    const data = await response.json().catch(() => null);
 
     if (!response.ok) {
-      throw new Error(data.message || "Unable to save the address.");
+      throw new Error(data?.message || "Unable to save the address.");
     }
 
     return data.address as SavedAddress;
@@ -828,6 +844,13 @@ export default function ShippingScreen() {
                     ? formatCurrency(shippingCost)
                     : "Select a rate"}
                 </span>
+              </div>
+
+              <div className="flex items-center justify-between">
+                <span className="text-gray-600 dark:text-gray-400">
+                  Tax (8%)
+                </span>
+                <span>{formatCurrency(taxAmount)}</span>
               </div>
 
               {selectedRate ? (
