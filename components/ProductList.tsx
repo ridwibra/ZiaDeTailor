@@ -1,5 +1,3 @@
-import Link from "next/link";
-
 import Categories from "./Categories";
 import Filter from "./Filter";
 import ProductCard from "./ProductCard";
@@ -145,15 +143,6 @@ export default async function ProductList({
         <p className="py-10 text-sm text-gray-500 dark:text-gray-400">
           No products found.
         </p>
-      )}
-
-      {!normalizedQuery && !isAllProductsPage && (
-        <Link
-          href="/?category=All"
-          className="mt-4 flex justify-end text-sm text-gray-500 underline"
-        >
-          View all products
-        </Link>
       )}
     </div>
   );

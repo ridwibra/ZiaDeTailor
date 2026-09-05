@@ -129,10 +129,10 @@ export default async function ProductDetailPage({
       <div className="mx-auto max-w-screen-2xl px-4 py-8 sm:px-6 lg:px-12 lg:py-12">
         <div className="mb-6 text-sm text-slate-500 dark:text-slate-400">
           <Link
-            href="/products"
+            href="/"
             className="transition hover:text-teal-600 dark:hover:text-teal-400"
           >
-            Products
+            Home
           </Link>
 
           <span className="mx-2">/</span>

@@ -502,7 +502,7 @@ export default function ProductReviews({
             </p>
 
             <Link
-              href="/signin"
+              href="/login"
               className="mt-4 inline-flex rounded-lg bg-teal-500 px-4 py-2 text-sm font-semibold text-white transition hover:bg-teal-600"
             >
               Sign in to review
