@@ -11,7 +11,7 @@ import {
   Tooltip,
   Legend,
 } from "chart.js";
-import { useEffect, useReducer, useState } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import { authClient } from "@/lib/auth-client";
@@ -38,6 +38,8 @@ type Summary = {
   salesData: SalesItem[];
 };
 
+type SalesRange = "day" | "week" | "month" | "year" | "all";
+
 type State = {
   loading: boolean;
   error: string;
@@ -47,6 +49,7 @@ type State = {
 type Action =
   | { type: "FETCH_REQUEST" }
   | { type: "FETCH_SUCCESS"; payload: Summary }
+  | { type: "FETCH_SALES_SUCCESS"; payload: SalesItem[] }
   | { type: "FETCH_FAIL"; payload: string };
 
 function reducer(state: State, action: Action): State {
@@ -64,6 +67,15 @@ function reducer(state: State, action: Action): State {
         loading: false,
         summary: action.payload,
         error: "",
+      };
+
+    case "FETCH_SALES_SUCCESS":
+      return {
+        ...state,
+        summary: {
+          ...state.summary,
+          salesData: action.payload,
+        },
       };
 
     case "FETCH_FAIL":
@@ -87,6 +99,25 @@ const navigationLinks = [
   { href: "/admin/users", label: "Users" },
 ];
 
+const salesRangeOptions: {
+  value: SalesRange;
+  label: string;
+}[] = [
+  { value: "day", label: "1 day" },
+  { value: "week", label: "1 week" },
+  { value: "month", label: "1 month" },
+  { value: "year", label: "1 year" },
+  { value: "all", label: "All" },
+];
+
+const salesRangeTitles: Record<SalesRange, string> = {
+  day: "Sales in the last 24 hours",
+  week: "Sales in the last 7 days",
+  month: "Sales in the last 30 days",
+  year: "Sales in the last 12 months",
+  all: "All-time sales performance",
+};
+
 export default function AdminPage() {
   const router = useRouter();
   const { data: session, isPending } = authClient.useSession();
@@ -96,6 +127,10 @@ export default function AdminPage() {
   )?.role;
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [salesRange, setSalesRange] = useState<SalesRange>("month");
+  const [chartLoading, setChartLoading] = useState(false);
+
+  const hasLoadedRef = useRef(false);
 
   const [{ loading, error, summary }, dispatch] = useReducer(reducer, {
     loading: true,
@@ -115,12 +150,20 @@ export default function AdminPage() {
     if (isPending) return;
     if (!session || (role !== "admin" && role !== "staff")) return;
 
-    const fetchData = async () => {
-      try {
-        dispatch({ type: "FETCH_REQUEST" });
+    const controller = new AbortController();
+    const isInitialLoad = !hasLoadedRef.current;
 
-        const res = await fetch("/api/summary", {
+    const fetchDashboardData = async () => {
+      try {
+        if (isInitialLoad) {
+          dispatch({ type: "FETCH_REQUEST" });
+        } else {
+          setChartLoading(true);
+        }
+
+        const res = await fetch(`/api/summary?range=${salesRange}`, {
           cache: "no-store",
+          signal: controller.signal,
         });
 
         const data = await res.json();
@@ -129,25 +172,48 @@ export default function AdminPage() {
           throw new Error(data?.message || "Failed to load summary");
         }
 
-        dispatch({
-          type: "FETCH_SUCCESS",
-          payload: data,
-        });
+        if (isInitialLoad) {
+          dispatch({
+            type: "FETCH_SUCCESS",
+            payload: data,
+          });
+
+          hasLoadedRef.current = true;
+        } else {
+          dispatch({
+            type: "FETCH_SALES_SUCCESS",
+            payload: data.salesData ?? [],
+          });
+        }
       } catch (error: unknown) {
+        if (error instanceof DOMException && error.name === "AbortError") {
+          return;
+        }
+
         const message =
           error instanceof Error ? error.message : "Failed to load summary";
 
-        dispatch({
-          type: "FETCH_FAIL",
-          payload: message,
-        });
-
-        toast.error(message);
+        if (isInitialLoad) {
+          dispatch({
+            type: "FETCH_FAIL",
+            payload: message,
+          });
+        } else {
+          toast.error(message);
+        }
+      } finally {
+        if (!controller.signal.aborted && !isInitialLoad) {
+          setChartLoading(false);
+        }
       }
     };
 
-    fetchData();
-  }, [isPending, session, role]);
+    fetchDashboardData();
+
+    return () => {
+      controller.abort();
+    };
+  }, [isPending, session, role, salesRange]);
 
   const chartData = {
     labels: summary.salesData.map((item) => item._id),
@@ -336,7 +402,7 @@ export default function AdminPage() {
                   />
 
                   <DashboardCard
-                    label="Orders"
+                    label="Paid orders"
                     value={(summary.ordersCount ?? 0).toLocaleString()}
                     href="/admin/orders"
                     linkText="View orders"
@@ -361,31 +427,77 @@ export default function AdminPage() {
                 </section>
 
                 <section className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6">
-                  <div className="mb-6 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="mb-6 flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
                     <div>
                       <h2 className="text-lg font-bold text-slate-900 dark:text-white sm:text-xl">
                         Sales Report
                       </h2>
 
-                      <p className="text-sm text-slate-500 dark:text-slate-400">
-                        Sales performance from completed orders.
+                      <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                        {salesRangeTitles[salesRange]}. Only completed paid
+                        orders are included.
                       </p>
                     </div>
 
-                    <span className="w-fit rounded-full bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-700 dark:bg-teal-500/10 dark:text-teal-300">
-                      {summary.salesData.length} data points
-                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div
+                        className="flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1 dark:border-slate-700 dark:bg-slate-800"
+                        role="group"
+                        aria-label="Sales report period"
+                      >
+                        {salesRangeOptions.map((range) => (
+                          <button
+                            key={range.value}
+                            type="button"
+                            onClick={() => setSalesRange(range.value)}
+                            disabled={chartLoading}
+                            className={`rounded-lg px-3 py-2 text-xs font-semibold transition sm:text-sm ${
+                              salesRange === range.value
+                                ? "bg-teal-500 text-white shadow-sm"
+                                : "text-slate-600 hover:bg-white hover:text-slate-950 dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-white"
+                            } ${
+                              chartLoading
+                                ? "cursor-wait opacity-60"
+                                : "cursor-pointer"
+                            }`}
+                            aria-pressed={salesRange === range.value}
+                          >
+                            {range.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      <span className="w-fit rounded-full bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-700 dark:bg-teal-500/10 dark:text-teal-300">
+                        {summary.salesData.length} data point
+                        {summary.salesData.length !== 1 ? "s" : ""}
+                      </span>
+                    </div>
                   </div>
 
-                  {summary.salesData.length > 0 ? (
-                    <div className="h-72 w-full sm:h-80 lg:h-96">
-                      <Bar options={chartOptions} data={chartData} />
-                    </div>
-                  ) : (
-                    <div className="flex h-72 items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-4 text-center text-sm text-slate-500 dark:border-slate-700 dark:bg-slate-800/40 dark:text-slate-400">
-                      No sales data is available yet.
-                    </div>
-                  )}
+                  <div className="relative">
+                    {chartLoading && (
+                      <div
+                        className="absolute inset-0 z-10 flex items-center justify-center rounded-2xl bg-white/70 backdrop-blur-[1px] dark:bg-slate-900/70"
+                        role="status"
+                        aria-live="polite"
+                      >
+                        <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-700 shadow-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                          <span className="h-4 w-4 animate-spin rounded-full border-2 border-teal-500 border-t-transparent" />
+                          Updating sales report...
+                        </div>
+                      </div>
+                    )}
+
+                    {summary.salesData.length > 0 ? (
+                      <div className="h-72 w-full sm:h-80 lg:h-96">
+                        <Bar options={chartOptions} data={chartData} />
+                      </div>
+                    ) : (
+                      <div className="flex h-72 items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-4 text-center text-sm text-slate-500 dark:border-slate-700 dark:bg-slate-800/40 dark:text-slate-400">
+                        No paid sales data is available for this period.
+                      </div>
+                    )}
+                  </div>
                 </section>
               </div>
             )}

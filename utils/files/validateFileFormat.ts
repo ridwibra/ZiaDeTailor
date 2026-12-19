@@ -160,6 +160,68 @@ export const removeTmp = async (path: string): Promise<void> => {
   }
 };
 
+// export const validateMediaFiles = async (
+//   files: UploadFile[]
+// ): Promise<ValidationResult> => {
+//   if (!files || files.length === 0) {
+//     return { valid: false, message: "No files were chosen" };
+//   }
+
+//   const imageCount = files.filter((file) =>
+//     file.mimetype.startsWith("image/")
+//   ).length;
+//   if (imageCount > MAX_IMAGES) {
+//     return {
+//       valid: false,
+//       message: `Too many images. Maximum ${MAX_IMAGES} allowed.`,
+//     };
+//   }
+
+//   for (const file of files) {
+//     if (file.mimetype.startsWith("video/")) {
+//       if (!validateVideoFormat(file)) {
+//         return { valid: false, message: "Unsupported video format." };
+//       }
+//       if (!validateVideoSize(file)) {
+//         return { valid: false, message: "Video size exceeds 100MB limit." };
+//       }
+//     } else if (file.mimetype.startsWith("image/")) {
+//       if (!validateImageFormat(file)) {
+//         return { valid: false, message: "Unsupported image format." };
+//       }
+//       if (!validateImageSize(file)) {
+//         return { valid: false, message: "Image size exceeds 10MB limit." };
+//       }
+//     } else if (file.mimetype.startsWith("audio/")) {
+//       if (!validateAudioFormat(file)) {
+//         return { valid: false, message: "Unsupported audio format." };
+//       }
+//       if (!validateAudioSize(file)) {
+//         return { valid: false, message: "Audio size exceeds 60MB limit." };
+//       }
+//       if (!(await validateAudioLength(file))) {
+//         return { valid: false, message: "Audio exceeds 45 minute limit." };
+//       }
+//     } else if (
+//       file.mimetype.startsWith("application/") ||
+//       file.mimetype.startsWith("text/")
+//     ) {
+//       if (!validateDocumentFormat(file)) {
+//         return { valid: false, message: "Unsupported document format." };
+//       }
+//       if (!validateDocumentSize(file)) {
+//         return { valid: false, message: "Document size exceeds 5MB limit." };
+//       }
+//     } else {
+//       return { valid: false, message: "Unsupported file type." };
+//     }
+//   }
+
+//   return { valid: true };
+// };
+
+
+
 export const validateMediaFiles = async (
   files: UploadFile[]
 ): Promise<ValidationResult> => {
@@ -167,53 +229,12 @@ export const validateMediaFiles = async (
     return { valid: false, message: "No files were chosen" };
   }
 
-  const imageCount = files.filter((file) =>
-    file.mimetype.startsWith("image/")
-  ).length;
-  if (imageCount > MAX_IMAGES) {
-    return {
-      valid: false,
-      message: `Too many images. Maximum ${MAX_IMAGES} allowed.`,
-    };
-  }
-
   for (const file of files) {
-    if (file.mimetype.startsWith("video/")) {
-      if (!validateVideoFormat(file)) {
-        return { valid: false, message: "Unsupported video format." };
-      }
-      if (!validateVideoSize(file)) {
-        return { valid: false, message: "Video size exceeds 100MB limit." };
-      }
-    } else if (file.mimetype.startsWith("image/")) {
-      if (!validateImageFormat(file)) {
-        return { valid: false, message: "Unsupported image format." };
-      }
-      if (!validateImageSize(file)) {
-        return { valid: false, message: "Image size exceeds 10MB limit." };
-      }
-    } else if (file.mimetype.startsWith("audio/")) {
-      if (!validateAudioFormat(file)) {
-        return { valid: false, message: "Unsupported audio format." };
-      }
-      if (!validateAudioSize(file)) {
-        return { valid: false, message: "Audio size exceeds 60MB limit." };
-      }
-      if (!(await validateAudioLength(file))) {
-        return { valid: false, message: "Audio exceeds 45 minute limit." };
-      }
-    } else if (
-      file.mimetype.startsWith("application/") ||
-      file.mimetype.startsWith("text/")
-    ) {
-      if (!validateDocumentFormat(file)) {
-        return { valid: false, message: "Unsupported document format." };
-      }
-      if (!validateDocumentSize(file)) {
-        return { valid: false, message: "Document size exceeds 5MB limit." };
-      }
-    } else {
-      return { valid: false, message: "Unsupported file type." };
+    if (!file.mimetype.startsWith("image/")) {
+      return {
+        valid: false,
+        message: "Only image files are allowed.",
+      };
     }
   }
 

@@ -80,15 +80,15 @@ const Footer = () => {
           </p>
 
           <address className="text-center not-italic leading-tight text-gray-700 dark:text-gray-300 md:text-left">
-            1556 Brookeville Avenue
+            1422 Weldon Avenue
             <br />
-            Columbus, OH 43229
+            Columbus, OH 43224
             <br />
             USA
           </address>
 
           <a
-            href="https://www.google.com/maps/place/40%C2%B006'21.9%22N+82%C2%B058'37.3%22W/@40.1060715,-82.9795875,17z/data=!3m1!4b1!4m4!3m3!8m2!3d40.1060715!4d-82.9770126?hl=en&entry=ttu&g_ep=EgoyMDI2MDcyNy4wIKXMDSoASAFQAw%3D%3D"
+            href="https://www.google.com/maps/place/40%C2%B001'39.2%22N+82%C2%B058'28.1%22W/@40.0275459,-82.9770469,17z/data=!3m1!4b1!4m4!3m3!8m2!3d40.0275459!4d-82.974472?hl=en&entry=ttu"
             target="_blank"
             rel="noopener noreferrer"
             className="text-blue-600 transition-colors hover:underline dark:text-blue-400"

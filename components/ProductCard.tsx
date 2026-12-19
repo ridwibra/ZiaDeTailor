@@ -90,7 +90,7 @@ export default function ProductCard({ product }: { product: ProductType }) {
   return (
     <article className="overflow-hidden rounded-lg bg-white shadow-lg dark:bg-gray-800">
       <Link href={`/products/${product.slug}`}>
-        <div className="relative aspect-[4/5] bg-gray-100 dark:bg-gray-700">
+        {/* <div className="relative aspect-[4/5] bg-gray-100 dark:bg-gray-700">
           {primaryImage?.url ? (
             <Image
               src={primaryImage.url}
@@ -101,6 +101,22 @@ export default function ProductCard({ product }: { product: ProductType }) {
             />
           ) : (
             <div className="flex h-full items-center justify-center text-sm text-gray-500 dark:text-gray-300">
+              No image available
+            </div>
+          )}
+        </div> */}
+        <div className="w-full overflow-hidden bg-gray-100 dark:bg-gray-700">
+          {primaryImage?.url ? (
+            <Image
+              src={primaryImage.url}
+              alt={product.name}
+              width={800}
+              height={1000}
+              sizes="(max-width: 1280px) 50vw, (max-width: 1536px) 33vw, 25vw"
+              className="block h-auto w-full transition-transform duration-300 hover:scale-[1.02]"
+            />
+          ) : (
+            <div className="flex aspect-[4/5] items-center justify-center text-sm text-gray-500 dark:text-gray-300">
               No image available
             </div>
           )}

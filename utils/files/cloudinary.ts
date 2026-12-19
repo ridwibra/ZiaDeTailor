@@ -18,7 +18,7 @@ export type CloudinaryUploadResult = {
   public_id: string;
 };
 
-type ResourceType = "image" | "video" | "raw" | "auto";
+// type ResourceType = "image" | "video" | "raw" | "auto";
 
 cloudinary.config({
   cloud_name: process.env.CLOUDINARY_NAME!,
@@ -26,14 +26,14 @@ cloudinary.config({
   api_secret: process.env.CLOUDINARY_API_SECRET!,
 });
 
- const getResourceType = (mimeType: string): ResourceType => {
-  if (mimeType.startsWith("image/")) return "image";
-  if (mimeType.startsWith("video/")) return "video";
-  if (mimeType.startsWith("audio/")) return "raw";
-  if (mimeType.startsWith("application/") || mimeType.startsWith("text/"))
-    return "raw";
-  return "auto";
-};
+//  const getResourceType = (mimeType: string): ResourceType => {
+//   if (mimeType.startsWith("image/")) return "image";
+//   if (mimeType.startsWith("video/")) return "video";
+//   if (mimeType.startsWith("audio/")) return "raw";
+//   if (mimeType.startsWith("application/") || mimeType.startsWith("text/"))
+//     return "raw";
+//   return "auto";
+// };
 
 export const uploadToCloudinary = async (
   file: File,
@@ -48,8 +48,8 @@ export const uploadToCloudinary = async (
       tempFilePath,
       {
         folder: path,
-
-        resource_type: getResourceType(file.type),
+        resource_type: "image",
+        // resource_type: getResourceType(file.type),
    
         invalidate: true,
       },
@@ -75,7 +75,7 @@ export const deleteFromCloudinary = async (public_id: string): Promise<void> => 
   return new Promise((resolve, reject) => {
     cloudinary.uploader.destroy(
       public_id,
-      { resource_type: "image" }, // <-- change from "auto" to "image"
+      { resource_type: "image" }, 
       (error, result) => {
         if (error) {
           return reject(error);

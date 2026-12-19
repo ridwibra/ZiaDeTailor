@@ -272,28 +272,35 @@ export default function EditProductPage() {
     if (!e.target.files) return;
 
     const files = Array.from(e.target.files);
-    const allowedTypes = ["image/jpeg", "image/png", "image/webp"];
 
-    if (gallery.length + files.length > 5) {
-      toast.error("You can upload a maximum of 5 images.");
-      e.target.value = "";
-      return;
-    }
+    // const allowedTypes = ["image/jpeg", "image/png", "image/webp"];
 
+    // if (gallery.length + files.length > 5) {
+    //   toast.error("You can upload a maximum of 5 images.");
+    //   e.target.value = "";
+    //   return;
+    // }
+
+    // for (const file of files) {
+    //   if (!allowedTypes.includes(file.type)) {
+    //     toast.error(`"${file.name}" is not a supported format.`);
+    //     e.target.value = "";
+    //     return;
+    //   }
+
+    //   if (file.size > 20 * 1024 * 1024) {
+    //     toast.error(`"${file.name}" is larger than 5MB.`);
+    //     e.target.value = "";
+    //     return;
+    //   }
+    // }
     for (const file of files) {
-      if (!allowedTypes.includes(file.type)) {
-        toast.error(`"${file.name}" is not a supported format.`);
-        e.target.value = "";
-        return;
-      }
-
-      if (file.size > 20 * 1024 * 1024) {
-        toast.error(`"${file.name}" is larger than 5MB.`);
+      if (!file.type.startsWith("image/")) {
+        toast.error(`"${file.name}" is not an image.`);
         e.target.value = "";
         return;
       }
     }
-
     clearFieldError("gallery");
 
     files.forEach((file) => {
@@ -1001,7 +1008,7 @@ export default function EditProductPage() {
                 </h2>
 
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Max 5 images, 5MB each. JPG, PNG, WEBP only.
+                  Images only.
                 </p>
 
                 {errors.gallery && (
@@ -1015,7 +1022,7 @@ export default function EditProductPage() {
               </div>
 
               <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                {gallery.length}/5 uploaded
+                {gallery.length} uploaded
               </span>
             </div>
 
@@ -1039,7 +1046,8 @@ export default function EditProductPage() {
                 type="file"
                 multiple
                 required={gallery.length === 0}
-                accept="image/jpeg,image/png,image/webp"
+                accept="image/*"
+                // accept="image/jpeg,image/png,image/webp"
                 className="hidden"
                 onChange={handleGalleryUpload}
                 aria-invalid={Boolean(errors.gallery)}

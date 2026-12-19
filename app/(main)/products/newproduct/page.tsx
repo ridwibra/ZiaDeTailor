@@ -169,37 +169,48 @@ export default function CreatePostPage() {
     if (!e.target.files) return;
 
     const files = Array.from(e.target.files);
-    const allowedTypes = ["image/jpeg", "image/png", "image/webp"];
-
-    if (gallery.length + files.length > 5) {
-      toast.error("You can upload a maximum of 5 images.");
-      e.target.value = "";
-      return;
-    }
 
     for (const file of files) {
-      if (!allowedTypes.includes(file.type)) {
-        toast.error(
-          `"${file.name}" is not a supported format. Allowed: JPG, PNG, WEBP.`,
-        );
-        e.target.value = "";
-        return;
-      }
-
-      if (file.size > 20 * 1024 * 1024) {
-        toast.error(`"${file.name}" is larger than 5MB.`);
+      if (!file.type.startsWith("image/")) {
+        toast.error(`"${file.name}" is not an image.`);
         e.target.value = "";
         return;
       }
     }
+    // if (!e.target.files) return;
 
-    const totalSize = files.reduce((sum, file) => sum + file.size, 0);
+    // const files = Array.from(e.target.files);
+    // const allowedTypes = ["image/jpeg", "image/png", "image/webp"];
 
-    if (totalSize > 100 * 1024 * 1024) {
-      toast.error("Total image size must not exceed 25MB.");
-      e.target.value = "";
-      return;
-    }
+    // if (gallery.length + files.length > 5) {
+    //   toast.error("You can upload a maximum of 5 images.");
+    //   e.target.value = "";
+    //   return;
+    // }
+
+    // for (const file of files) {
+    //   if (!allowedTypes.includes(file.type)) {
+    //     toast.error(
+    //       `"${file.name}" is not a supported format. Allowed: JPG, PNG, WEBP.`,
+    //     );
+    //     e.target.value = "";
+    //     return;
+    //   }
+
+    //   if (file.size > 20 * 1024 * 1024) {
+    //     toast.error(`"${file.name}" is larger than 5MB.`);
+    //     e.target.value = "";
+    //     return;
+    //   }
+    // }
+
+    // const totalSize = files.reduce((sum, file) => sum + file.size, 0);
+
+    // if (totalSize > 100 * 1024 * 1024) {
+    //   toast.error("Total image size must not exceed 25MB.");
+    //   e.target.value = "";
+    //   return;
+    // }
 
     clearFieldError("gallery");
 
@@ -819,7 +830,7 @@ export default function CreatePostPage() {
               Gallery Images <RequiredMark />
               <span className="font-normal text-slate-500 dark:text-slate-400">
                 {" "}
-                (max 5 images, 5MB each)
+                (Images only)
               </span>
             </label>
 
@@ -848,7 +859,8 @@ export default function CreatePostPage() {
                 type="file"
                 multiple
                 required={gallery.length === 0}
-                accept="image/jpeg,image/png,image/webp"
+                // accept="image/jpeg,image/png,image/webp"
+                accept="image/*"
                 className="hidden"
                 onChange={handleGalleryUpload}
                 aria-invalid={Boolean(errors.gallery)}
