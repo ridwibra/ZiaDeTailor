@@ -1072,7 +1072,7 @@ export default function EditProductPage() {
                   <button
                     type="button"
                     onClick={() => removeGalleryImage(index)}
-                    className="absolute right-2 top-2 rounded-full bg-red-600 p-1.5 text-white opacity-0 shadow-lg transition group-hover:opacity-100 focus:opacity-100"
+                    className="absolute right-2 top-2 z-10 rounded-full bg-red-600 p-2 text-white opacity-100 shadow-lg transition hover:bg-red-700 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100"
                     aria-label={`Remove image ${index + 1}`}
                   >
                     ✕
