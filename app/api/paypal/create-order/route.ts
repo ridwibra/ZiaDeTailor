@@ -292,9 +292,20 @@ export async function POST(request: NextRequest) {
       };
     });
 
-    const shippingFee = roundMoney(Number(shippingRate.price));
-    const tax = 0;
-    const discount = 0;
+    // const shippingFee = roundMoney(Number(shippingRate.price));
+    // const tax = 0;
+    // const discount = 0;
+
+    const subtotal = roundMoney(
+  trustedItems.reduce(
+    (sum, item) => sum + Number(item.unitAmount) * item.quantity,
+    0,
+  ),
+);
+
+const shippingFee = roundMoney(Number(shippingRate.price));
+const tax = roundMoney(subtotal * 0.08);
+const discount = 0;
 
     if (!Number.isFinite(shippingFee) || shippingFee < 0) {
       throw new Error("The selected shipping rate has an invalid price.");

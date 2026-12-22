@@ -413,9 +413,15 @@ export async function POST(request: NextRequest) {
       trustedItems.reduce((sum, item) => sum + item.total, 0),
     );
 
+    // const shippingFee = roundMoney(Number(shippingRate.price));
+    // const tax = 0;
+    // const discount = 0;
+
+
+
     const shippingFee = roundMoney(Number(shippingRate.price));
-    const tax = 0;
-    const discount = 0;
+const tax = roundMoney(subtotal * 0.08);
+const discount = 0;
     const expectedTotal = roundMoney(
       subtotal + shippingFee + tax - discount,
     );
@@ -438,6 +444,13 @@ export async function POST(request: NextRequest) {
     const paypalOrderData = paypalOrder as UnknownRecord;
     const capturedAmount = getCapturedAmount(paypalOrderData);
     const paypalCaptureId = getCaptureId(paypalOrderData);
+const paymentSource =
+  isRecord(paypalOrderData.payment_source) &&
+  isRecord(paypalOrderData.payment_source.card)
+    ? "card"
+    : "paypal";
+
+
 
     if (!Number.isFinite(capturedAmount)) {
       throw new Error("Unable to verify the captured PayPal amount.");
@@ -503,14 +516,14 @@ export async function POST(request: NextRequest) {
               shippingFee,
               discount,
               total: expectedTotal,
-              payment: {
-                method: "paypal",
-                source: "paypal",
-                status: "paid",
-                paypalOrderId,
-                paypalCaptureId,
-                paidAt: new Date(),
-              },
+             payment: {
+  method: "paypal",
+  source: paymentSource,
+  status: "paid",
+  paypalOrderId,
+  paypalCaptureId,
+  paidAt: new Date(),
+},
               shippingAddress,
               fulfillment: {
                 status: "pending",
