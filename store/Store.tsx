@@ -72,6 +72,8 @@ type CartStore = {
   shippingAddress: ShippingAddress;
   shippingRate: SelectedShippingRate | null;
   paymentMethod: PaymentMethod;
+  _hasHydrated: boolean;
+  setHasHydrated: (value: boolean) => void;
 
   addItem: (item: CartItem) => void;
   removeItem: (item: Pick<CartItem, "productId" | "size" | "color">) => void;
@@ -246,6 +248,8 @@ export const useStore = create<CartStore>()(
       shippingAddress: {},
       shippingRate: null,
       paymentMethod: "",
+      _hasHydrated: false,
+      setHasHydrated: (value) => set({ _hasHydrated: value }),
 
       addItem: (item) => {
         const newItem = sanitizeCartItem(item);
@@ -392,6 +396,10 @@ export const useStore = create<CartStore>()(
         shippingRate: state.shippingRate,
         paymentMethod: state.paymentMethod,
       }),
+
+      onRehydrateStorage: () => (state) => {
+        state?.setHasHydrated(true);
+      },
     },
   ),
 );
