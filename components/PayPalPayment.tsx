@@ -349,7 +349,6 @@ export default function PayPalPayment({
         currency: "USD",
         intent: "capture",
         components: "buttons,card-fields",
-        disableFunding: "card,paylater,credit",
       }}
     >
       {paymentMethod === "paypal" ? (
