@@ -50,6 +50,8 @@ function isPopupCloseError(error: unknown) {
 
 function CardFieldsSubmitButton({ disabled }: CardFieldsSubmitButtonProps) {
   const { cardFieldsForm } = usePayPalCardFields();
+
+  console.log("PayPal Card Fields form available:", !!cardFieldsForm);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleSubmit = async () => {
