@@ -362,6 +362,7 @@ export default function PayPalPayment({
           )}
 
           <PayPalButtons
+            fundingSource="paypal"
             disabled={isProcessing}
             style={{
               layout: "vertical",
