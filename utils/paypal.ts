@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 type PayPalOrderItem = {
   name: string;
   quantity: number;
@@ -203,12 +205,17 @@ export async function capturePayPalOrder(orderId: string) {
     throw new Error("Missing PayPal order ID.");
   }
 
+  // The same PayPal order always gets the same capture request ID.
+  const requestId = createHash("sha256")
+    .update(normalizedOrderId)
+    .digest("hex");
+
   return paypalFetch(
     `/v2/checkout/orders/${encodeURIComponent(normalizedOrderId)}/capture`,
     {
       method: "POST",
       headers: {
-        "PayPal-Request-Id": crypto.randomUUID(),
+        "PayPal-Request-Id": requestId,
         Prefer: "return=representation",
       },
       body: JSON.stringify({}),

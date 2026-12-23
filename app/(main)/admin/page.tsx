@@ -97,6 +97,7 @@ const navigationLinks = [
   { href: "/admin/banners", label: "Banners" },
   { href: "/admin/shipping", label: "Shipping" },
   { href: "/admin/users", label: "Users" },
+  { href: "/admin/settings", label: "Settings" },
 ];
 
 const salesRangeOptions: {

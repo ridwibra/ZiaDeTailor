@@ -61,21 +61,73 @@ export default function PlaceOrderScreen() {
       : "paypal",
   );
 
-  const { itemsPrice, shippingPrice, taxPrice, totalPrice } = useMemo(() => {
-    const itemTotal = round2(
-      cartItems.reduce((total, item) => total + item.quantity * item.price, 0),
-    );
+  const [storeSettings, setStoreSettings] = useState<{
+    taxRate: number;
+    discountRate: number;
+  } | null>(null);
 
-    const shipping = round2(shippingRate?.price ?? 0);
-    const tax = 0;
+  const [loadingSettings, setLoadingSettings] = useState(true);
 
-    return {
-      itemsPrice: itemTotal,
-      shippingPrice: shipping,
-      taxPrice: tax,
-      totalPrice: round2(itemTotal + shipping + tax),
-    };
-  }, [cartItems, shippingRate?.price]);
+  const { itemsPrice, shippingPrice, discountPrice, taxPrice, totalPrice } =
+    useMemo(() => {
+      const itemTotal = round2(
+        cartItems.reduce(
+          (total, item) => total + item.quantity * item.price,
+          0,
+        ),
+      );
+
+      const shipping = round2(shippingRate?.price ?? 0);
+      const discountRate = storeSettings?.discountRate ?? 0;
+      const taxRate = storeSettings?.taxRate ?? 0;
+
+      const discount = round2(itemTotal * (discountRate / 100));
+      const taxableSubtotal = round2(itemTotal - discount);
+      const tax = round2(taxableSubtotal * (taxRate / 100));
+
+      return {
+        itemsPrice: itemTotal,
+        shippingPrice: shipping,
+        discountPrice: discount,
+        taxPrice: tax,
+        totalPrice: round2(taxableSubtotal + tax + shipping),
+      };
+    }, [cartItems, shippingRate?.price, storeSettings]);
+
+  useEffect(() => {
+    async function loadSettings() {
+      try {
+        const response = await fetch("/api/settings", {
+          cache: "no-store",
+        });
+
+        if (!response.ok) {
+          throw new Error("Unable to load store settings.");
+        }
+
+        const data = await response.json();
+
+        if (
+          typeof data.settings?.taxRate !== "number" ||
+          typeof data.settings?.discountRate !== "number"
+        ) {
+          throw new Error("Invalid store settings.");
+        }
+
+        setStoreSettings(data.settings);
+      } catch (error) {
+        toast.error(
+          error instanceof Error
+            ? error.message
+            : "Unable to load store settings.",
+        );
+      } finally {
+        setLoadingSettings(false);
+      }
+    }
+
+    loadSettings();
+  }, []);
 
   useEffect(() => {
     const hasShippingAddress =
@@ -386,10 +438,18 @@ export default function PlaceOrderScreen() {
                 </span>
                 <span>{formatCurrency(shippingPrice)}</span>
               </li>
+              <li className="flex justify-between gap-4">
+                <span className="text-gray-600 dark:text-gray-400">
+                  Discount ({storeSettings?.discountRate ?? 0}%)
+                </span>
+                <span>-{formatCurrency(discountPrice)}</span>
+              </li>
 
               {taxPrice > 0 ? (
                 <li className="flex justify-between gap-4">
-                  <span className="text-gray-600 dark:text-gray-400">Tax</span>
+                  <span className="text-gray-600 dark:text-gray-400">
+                    Tax ({storeSettings?.taxRate ?? 0}%)
+                  </span>
                   <span>{formatCurrency(taxPrice)}</span>
                 </li>
               ) : null}
@@ -400,7 +460,11 @@ export default function PlaceOrderScreen() {
               </li>
 
               <li className="pt-3">
-                {!shippingRate?._id ? (
+                {loadingSettings || !storeSettings ? (
+                  <p className="text-center text-sm text-gray-500">
+                    Loading checkout totals...
+                  </p>
+                ) : !shippingRate?._id ? (
                   <Link
                     href="/shipping"
                     className="block rounded-md bg-black px-4 py-3 text-center text-sm font-medium text-white dark:bg-white dark:text-black"

@@ -314,7 +314,21 @@ const orderSchema = new Schema(
       required: true,
       min: 0,
     },
+taxRate: {
+  type: Number,
+  required: true,
+  min: 0,
+  max: 100,
+  default: 0,
+},
 
+discountRate: {
+  type: Number,
+  required: true,
+  min: 0,
+  max: 100,
+  default: 0,
+},
     tax: {
       type: Number,
       required: true,

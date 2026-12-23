@@ -1,4 +1,3 @@
-//api/paypal/capture-order
 
 import { NextRequest, NextResponse } from "next/server";
 import mongoose, { Types } from "mongoose";
@@ -6,7 +5,6 @@ import mongoose, { Types } from "mongoose";
 import { getSession } from "@/lib/server";
 import Order from "@/models/Order";
 import Product from "@/models/Product";
-import ShippingRate from "@/models/ShippingRate";
 import { capturePayPalOrder } from "@/utils/paypal";
 import db from "@/utils/db";
 
@@ -26,11 +24,20 @@ type RequestedColor = {
   hex: string;
 };
 
-type RequestedItem = {
-  productId: string;
-  quantity: number;
+type StoredOrderItem = {
+  productId: Types.ObjectId;
+  sellerId: Types.ObjectId;
+  name: string;
+  slug: string;
+  image: {
+    url: string;
+    public_id: string;
+  };
   size: RequestedSize;
   color?: RequestedColor;
+  quantity: number;
+  unitPrice: number;
+  total: number;
 };
 
 type ShippingAddress = {
@@ -49,108 +56,6 @@ function isRecord(value: unknown): value is UnknownRecord {
 
 function getString(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
-}
-
-function roundMoney(value: number): number {
-  return Math.round((value + Number.EPSILON) * 100) / 100;
-}
-
-function normalizeMeasurements(
-  value: unknown,
-): Record<string, string> | undefined {
-  if (!isRecord(value)) {
-    return undefined;
-  }
-
-  const measurements = Object.fromEntries(
-    Object.entries(value)
-      .map(([key, measurement]) => [
-        key.trim(),
-        typeof measurement === "string"
-          ? measurement.trim()
-          : String(measurement ?? "").trim(),
-      ])
-      .filter(([key, measurement]) => key && measurement)
-      .sort(([a], [b]) => a.localeCompare(b)),
-  );
-
-  return Object.keys(measurements).length ? measurements : undefined;
-}
-
-function parseSize(value: unknown): RequestedSize | null {
-  if (!isRecord(value)) {
-    return null;
-  }
-
-  const label = getString(value.label);
-  const isCustom = value.isCustom === true;
-  const rawMeasurementType = getString(value.measurementType);
-
-  const measurementType =
-    rawMeasurementType === "top" ||
-    rawMeasurementType === "bottom" ||
-    rawMeasurementType === "head"
-      ? rawMeasurementType
-      : undefined;
-
-  const measurements = normalizeMeasurements(value.measurements);
-
-  if (!label || (isCustom && (!measurementType || !measurements))) {
-    return null;
-  }
-
-  return {
-    label,
-    isCustom,
-    measurementType,
-    measurements,
-  };
-}
-
-function parseColor(value: unknown): RequestedColor | undefined {
-  if (!isRecord(value)) {
-    return undefined;
-  }
-
-  const name = getString(value.name);
-  const hex = getString(value.hex);
-
-  return name && hex ? { name, hex } : undefined;
-}
-
-function parseItems(value: unknown): RequestedItem[] {
-  if (!Array.isArray(value) || value.length === 0) {
-    throw new Error("Your cart is empty.");
-  }
-
-  if (value.length > 50) {
-    throw new Error("An order cannot contain more than 50 line items.");
-  }
-
-  return value.map((rawItem, index) => {
-    if (!isRecord(rawItem)) {
-      throw new Error(`Cart item ${index + 1} is invalid.`);
-    }
-
-    const productId = getString(rawItem.productId);
-    const quantity = Number(rawItem.quantity);
-    const size = parseSize(rawItem.size);
-    const color = parseColor(rawItem.color);
-
-    if (!Types.ObjectId.isValid(productId)) {
-      throw new Error(`Cart item ${index + 1} has an invalid product ID.`);
-    }
-
-    if (!Number.isInteger(quantity) || quantity < 1) {
-      throw new Error(`Cart item ${index + 1} has an invalid quantity.`);
-    }
-
-    if (!size) {
-      throw new Error(`Cart item ${index + 1} has an invalid selected size.`);
-    }
-
-    return { productId, quantity, size, color };
-  });
 }
 
 function parseShippingAddress(value: unknown): ShippingAddress {
@@ -173,57 +78,6 @@ function parseShippingAddress(value: unknown): ShippingAddress {
   }
 
   return address;
-}
-
-function getSizePrice(product: UnknownRecord, label: string): number {
-  const sizes = Array.isArray(product.sizes) ? product.sizes : [];
-
-  const size = sizes.find(
-    (entry) =>
-      isRecord(entry) &&
-      getString(entry.size).toLowerCase() === label.toLowerCase(),
-  );
-
-  return isRecord(size) ? Number(size.price) : Number.NaN;
-}
-
-function validateColor(
-  product: UnknownRecord,
-  requestedColor?: RequestedColor,
-): RequestedColor | undefined {
-  if (!requestedColor) {
-    return undefined;
-  }
-
-  const colors = Array.isArray(product.colors) ? product.colors : [];
-
-  const color = colors.find(
-    (entry) =>
-      isRecord(entry) &&
-      getString(entry.hex).toLowerCase() ===
-        requestedColor.hex.toLowerCase(),
-  );
-
-  if (!isRecord(color)) {
-    throw new Error(
-      `The selected color "${requestedColor.name}" is no longer available.`,
-    );
-  }
-
-  return {
-    name: getString(color.name),
-    hex: getString(color.hex),
-  };
-}
-
-function aggregateProductQuantities(items: RequestedItem[]) {
-  const totals = new Map<string, number>();
-
-  for (const item of items) {
-    totals.set(item.productId, (totals.get(item.productId) ?? 0) + item.quantity);
-  }
-
-  return totals;
 }
 
 function getCapturedAmount(paypalOrder: UnknownRecord): number {
@@ -250,6 +104,30 @@ function getCapturedAmount(paypalOrder: UnknownRecord): number {
   return Number(capture.amount.value);
 }
 
+function getCapturedCurrency(paypalOrder: UnknownRecord): string {
+  const purchaseUnits = Array.isArray(paypalOrder.purchase_units)
+    ? paypalOrder.purchase_units
+    : [];
+
+  const purchaseUnit = purchaseUnits[0];
+
+  if (!isRecord(purchaseUnit) || !isRecord(purchaseUnit.payments)) {
+    return "";
+  }
+
+  const captures = Array.isArray(purchaseUnit.payments.captures)
+    ? purchaseUnit.payments.captures
+    : [];
+
+  const capture = captures[0];
+
+  if (!isRecord(capture) || !isRecord(capture.amount)) {
+    return "";
+  }
+
+  return getString(capture.amount.currency_code).toUpperCase();
+}
+
 function getCaptureId(paypalOrder: UnknownRecord): string {
   const purchaseUnits = Array.isArray(paypalOrder.purchase_units)
     ? paypalOrder.purchase_units
@@ -268,6 +146,121 @@ function getCaptureId(paypalOrder: UnknownRecord): string {
   const capture = captures[0];
 
   return isRecord(capture) ? getString(capture.id) : "";
+}
+
+function parseStoredItems(value: unknown): StoredOrderItem[] {
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new Error("The saved checkout has no valid items.");
+  }
+
+  return value.map((item, index) => {
+    if (!isRecord(item)) {
+      throw new Error(`Saved checkout item ${index + 1} is invalid.`);
+    }
+
+    const productId = String(item.productId ?? "");
+    const sellerId = String(item.sellerId ?? "");
+
+    if (
+      !Types.ObjectId.isValid(productId) ||
+      !Types.ObjectId.isValid(sellerId)
+    ) {
+      throw new Error(`Saved checkout item ${index + 1} has invalid IDs.`);
+    }
+
+    const name = getString(item.name);
+    const slug = getString(item.slug);
+    const quantity = Number(item.quantity);
+    const unitPrice = Number(item.unitPrice);
+    const total = Number(item.total);
+
+    if (
+      !name ||
+      !slug ||
+      !Number.isInteger(quantity) ||
+      quantity < 1 ||
+      !Number.isFinite(unitPrice) ||
+      unitPrice < 0 ||
+      !Number.isFinite(total) ||
+      total < 0
+    ) {
+      throw new Error(`Saved checkout item ${index + 1} has invalid details.`);
+    }
+
+    if (!isRecord(item.image) || !getString(item.image.url)) {
+      throw new Error(`Saved checkout item ${index + 1} has no valid image.`);
+    }
+
+    if (!isRecord(item.size) || !getString(item.size.label)) {
+      throw new Error(`Saved checkout item ${index + 1} has no valid size.`);
+    }
+
+    let color: RequestedColor | undefined;
+
+    if (isRecord(item.color)) {
+      const colorName = getString(item.color.name);
+      const colorHex = getString(item.color.hex);
+
+      if (colorName && colorHex) {
+        color = { name: colorName, hex: colorHex };
+      }
+    }
+
+    const size: RequestedSize = {
+      label: getString(item.size.label),
+      isCustom: item.size.isCustom === true,
+    };
+
+    const measurementType = getString(item.size.measurementType);
+
+    if (
+      measurementType === "top" ||
+      measurementType === "bottom" ||
+      measurementType === "head"
+    ) {
+      size.measurementType = measurementType;
+    }
+
+    if (isRecord(item.size.measurements)) {
+      size.measurements = Object.fromEntries(
+        Object.entries(item.size.measurements).map(([key, val]) => [
+          key,
+          String(val),
+        ]),
+      );
+    }
+
+    return {
+      productId: new Types.ObjectId(productId),
+      sellerId: new Types.ObjectId(sellerId),
+      name,
+      slug,
+      image: {
+        url: getString(item.image.url),
+        public_id: getString(item.image.public_id),
+      },
+      size,
+      color,
+      quantity,
+      unitPrice,
+      total,
+    };
+  });
+}
+
+function aggregateProductQuantities(items: StoredOrderItem[]) {
+  const totals = new Map<string, number>();
+
+  for (const item of items) {
+    const productId = item.productId.toString();
+
+    totals.set(
+      productId,
+      (totals.get(productId) ?? 0) + item.quantity,
+    );
+  }
+
+  return totals;
 }
 
 export async function POST(request: NextRequest) {
@@ -292,8 +285,6 @@ export async function POST(request: NextRequest) {
     }
 
     const paypalOrderId = getString(body.orderId);
-    const shippingRateId = getString(body.shippingRateId);
-    const requestedItems = parseItems(body.items);
     const shippingAddress = parseShippingAddress(body.shippingAddress);
 
     if (!paypalOrderId) {
@@ -303,17 +294,12 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (!Types.ObjectId.isValid(shippingRateId)) {
-      return NextResponse.json(
-        { error: "Please select a valid shipping rate." },
-        { status: 400 },
-      );
-    }
-
     await db.connect();
 
     const ownerId = new Types.ObjectId(userId);
+    const checkouts = Product.db.collection("paypal_checkouts");
 
+    // Return an existing order if this PayPal order was already processed.
     const existingOrder = await Order.findOne({
       userId: ownerId,
       "payment.paypalOrderId": paypalOrderId,
@@ -328,112 +314,103 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    const shippingRate = await ShippingRate.findOne({
-      _id: shippingRateId,
-      isActive: true,
-    }).lean();
+    // Retrieve the server-created checkout record.
+    const checkout = await checkouts.findOne({
+      paypalOrderId,
+      userId: ownerId,
+      status: "pending",
+    });
 
-    if (!shippingRate) {
+    if (!checkout) {
       return NextResponse.json(
-        { error: "The selected shipping rate is no longer available." },
+        {
+          error:
+            "The checkout could not be found or has already been processed. Please restart checkout.",
+        },
         { status: 409 },
       );
     }
 
-    const quantityByProductId = aggregateProductQuantities(requestedItems);
+    if (
+      !(checkout.expiresAt instanceof Date) ||
+      checkout.expiresAt.getTime() <= Date.now()
+    ) {
+      await checkouts.updateOne(
+        { _id: checkout._id, status: "pending" },
+        { $set: { status: "expired", updatedAt: new Date() } },
+      );
 
-    const products = await Product.find({
-      _id: {
-        $in: [...quantityByProductId.keys()].map(
-          (id) => new Types.ObjectId(id),
-        ),
-      },
-    }).lean();
+      return NextResponse.json(
+        { error: "This checkout has expired. Please start checkout again." },
+        { status: 409 },
+      );
+    }
 
-    const productsById = new Map(
-      products.map((product) => [String(product._id), product as UnknownRecord]),
-    );
+    if (checkout.currency !== "USD") {
+      throw new Error("The saved checkout currency is invalid.");
+    }
 
-    const trustedItems = requestedItems.map((item, index) => {
-      const product = productsById.get(item.productId);
+    const trustedItems = parseStoredItems(checkout.items);
 
-      if (!product) {
-        throw new Error(
-          `The product for cart item ${index + 1} was not found.`,
-        );
-      }
+    const subtotal = Number(checkout.subtotal);
+    const shippingFee = Number(checkout.shippingFee);
+    const taxRate = Number(checkout.taxRate);
+    const discountRate = Number(checkout.discountRate);
+    const tax = Number(checkout.tax);
+    const discount = Number(checkout.discount);
+    const expectedTotal = Number(checkout.total);
 
-      const name = getString(product.name);
-      const slug = getString(product.slug);
-      const sellerId = product.addedBy;
-      const unitPrice = getSizePrice(product, item.size.label);
-      const requiredQuantity = quantityByProductId.get(item.productId) ?? 0;
+    const savedAmounts = [
+      subtotal,
+      shippingFee,
+      taxRate,
+      discountRate,
+      tax,
+      discount,
+      expectedTotal,
+    ];
 
-      if (!name || !slug || !sellerId) {
-        throw new Error(`Product ${item.productId} is incomplete.`);
-      }
+    if (
+      savedAmounts.some((amount) => !Number.isFinite(amount) || amount < 0) ||
+      taxRate > 100 ||
+      discountRate > 100
+    ) {
+      throw new Error("The saved checkout contains invalid amounts.");
+    }
 
-      if (!Number.isFinite(unitPrice) || unitPrice < 0) {
-        throw new Error(
-          `Size "${item.size.label}" is unavailable for "${name}".`,
-        );
-      }
+    const calculatedSubtotal = Math.round(
+      (trustedItems.reduce((sum, item) => sum + item.total, 0) +
+        Number.EPSILON) *
+        100,
+    ) / 100;
 
-      const images = Array.isArray(product.images) ? product.images : [];
-      const firstImage = images.find(isRecord);
+    const calculatedDiscount =
+      Math.round((subtotal * (discountRate / 100) + Number.EPSILON) * 100) /
+      100;
 
-      if (!isRecord(firstImage) || !getString(firstImage.url)) {
-        throw new Error(`"${name}" does not have a valid product image.`);
-      }
+    const taxableSubtotal =
+      Math.round((subtotal - discount + Number.EPSILON) * 100) / 100;
 
-      const stock = Number(product.countInStock);
+    const calculatedTax =
+      Math.round((taxableSubtotal * (taxRate / 100) + Number.EPSILON) * 100) /
+      100;
 
-      if (!Number.isInteger(stock) || stock < requiredQuantity) {
-        throw new Error(`"${name}" no longer has enough stock.`);
-      }
+    const calculatedTotal =
+      Math.round(
+        (taxableSubtotal + tax + shippingFee + Number.EPSILON) * 100,
+      ) / 100;
 
-      return {
-        productId: new Types.ObjectId(item.productId),
-        sellerId: new Types.ObjectId(String(sellerId)),
-        name,
-        slug,
-        image: {
-          url: getString(firstImage.url),
-          public_id: getString(firstImage.public_id),
-        },
-        size: item.size,
-        color: validateColor(product, item.color),
-        quantity: item.quantity,
-        unitPrice: roundMoney(unitPrice),
-        total: roundMoney(unitPrice * item.quantity),
-      };
-    });
-
-    const subtotal = roundMoney(
-      trustedItems.reduce((sum, item) => sum + item.total, 0),
-    );
-
-    // const shippingFee = roundMoney(Number(shippingRate.price));
-    // const tax = 0;
-    // const discount = 0;
-
-
-
-    const shippingFee = roundMoney(Number(shippingRate.price));
-const tax = roundMoney(subtotal * 0.08);
-const discount = 0;
-    const expectedTotal = roundMoney(
-      subtotal + shippingFee + tax - discount,
-    );
-
-    if (!Number.isFinite(shippingFee) || shippingFee < 0) {
-      throw new Error("The selected shipping rate has an invalid price.");
+    if (
+      Math.abs(calculatedSubtotal - subtotal) > 0.001 ||
+      Math.abs(calculatedDiscount - discount) > 0.001 ||
+      Math.abs(calculatedTax - tax) > 0.001 ||
+      Math.abs(calculatedTotal - expectedTotal) > 0.001
+    ) {
+      throw new Error("The saved checkout totals failed validation.");
     }
 
     /*
-     * Capture happens before the database transaction because PayPal cannot
-     * participate in MongoDB transactions. We verify the exact paid amount
-     * before changing local inventory or saving the order.
+     * Capture the PayPal payment using the saved server-side total.
      */
     const paypalOrder = await capturePayPalOrder(paypalOrderId);
 
@@ -443,22 +420,26 @@ const discount = 0;
 
     const paypalOrderData = paypalOrder as UnknownRecord;
     const capturedAmount = getCapturedAmount(paypalOrderData);
+    const capturedCurrency = getCapturedCurrency(paypalOrderData);
     const paypalCaptureId = getCaptureId(paypalOrderData);
-const paymentSource =
-  isRecord(paypalOrderData.payment_source) &&
-  isRecord(paypalOrderData.payment_source.card)
-    ? "card"
-    : "paypal";
 
-
+    const paymentSource =
+      isRecord(paypalOrderData.payment_source) &&
+      isRecord(paypalOrderData.payment_source.card)
+        ? "card"
+        : "paypal";
 
     if (!Number.isFinite(capturedAmount)) {
       throw new Error("Unable to verify the captured PayPal amount.");
     }
 
+    if (capturedCurrency !== "USD") {
+      throw new Error("The captured PayPal currency is not USD.");
+    }
+
     if (Math.abs(capturedAmount - expectedTotal) > 0.001) {
       throw new Error(
-        "The captured PayPal amount does not match the server order total.",
+        "The captured PayPal amount does not match the saved checkout total.",
       );
     }
 
@@ -466,6 +447,7 @@ const paymentSource =
       throw new Error("PayPal did not return a capture transaction ID.");
     }
 
+    const quantityByProductId = aggregateProductQuantities(trustedItems);
     const mongoSession = await mongoose.startSession();
 
     try {
@@ -512,18 +494,20 @@ const paymentSource =
               userId: ownerId,
               items: trustedItems,
               subtotal,
+              taxRate,
+              discountRate,
               tax,
               shippingFee,
               discount,
               total: expectedTotal,
-             payment: {
-  method: "paypal",
-  source: paymentSource,
-  status: "paid",
-  paypalOrderId,
-  paypalCaptureId,
-  paidAt: new Date(),
-},
+              payment: {
+                method: "paypal",
+                source: paymentSource,
+                status: "paid",
+                paypalOrderId,
+                paypalCaptureId,
+                paidAt: new Date(),
+              },
               shippingAddress,
               fulfillment: {
                 status: "pending",
@@ -536,6 +520,18 @@ const paymentSource =
         );
 
         createdOrderId = order._id.toString();
+
+        await checkouts.updateOne(
+          { _id: checkout._id, status: "pending" },
+          {
+            $set: {
+              status: "completed",
+              completedAt: new Date(),
+              orderId: order._id,
+            },
+          },
+          { session: mongoSession },
+        );
       });
 
       return NextResponse.json({

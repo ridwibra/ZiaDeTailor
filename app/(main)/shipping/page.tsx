@@ -36,7 +36,10 @@ type SavedAddress = ShippingFormValues & {
 
 type ShippingRate = SelectedShippingRate;
 
-const TAX_RATE = 0.08;
+type StoreSettings = {
+  taxRate: number;
+  discountRate: number;
+};
 
 const emptyForm: ShippingFormValues = {
   fullName: "",
@@ -86,6 +89,12 @@ export default function ShippingScreen() {
   const [saveForLater, setSaveForLater] = useState(false);
   const [addressLabel, setAddressLabel] = useState("");
 
+  const [storeSettings, setStoreSettings] = useState<StoreSettings | null>(
+    null,
+  );
+  const [loadingSettings, setLoadingSettings] = useState(true);
+  const [settingsError, setSettingsError] = useState("");
+
   const subtotal = useMemo(
     () =>
       roundMoney(
@@ -103,13 +112,16 @@ export default function ShippingScreen() {
 
   const shippingCost = roundMoney(selectedRate?.price ?? 0);
 
-  /*
-   * Tax is calculated only from product subtotal.
-   * Shipping is not part of the taxable amount under this current rule.
-   */
-  const taxAmount = roundMoney(subtotal * TAX_RATE);
+  const taxRate = storeSettings?.taxRate ?? 0;
+  const discountRate = storeSettings?.discountRate ?? 0;
 
-  const orderTotal = roundMoney(subtotal + shippingCost + taxAmount);
+  const discountAmount = roundMoney(subtotal * (discountRate / 100));
+
+  const taxableSubtotal = roundMoney(subtotal - discountAmount);
+
+  const taxAmount = roundMoney(taxableSubtotal * (taxRate / 100));
+
+  const orderTotal = roundMoney(taxableSubtotal + taxAmount + shippingCost);
 
   const filteredRates = useMemo(() => {
     const query = shippingSearch.trim().toLowerCase();
@@ -283,6 +295,49 @@ export default function ShippingScreen() {
     void loadShippingRates();
   }, [saveShippingRate, shippingRate?._id]);
 
+  useEffect(() => {
+    async function loadSettings() {
+      try {
+        setLoadingSettings(true);
+        setSettingsError("");
+
+        const response = await fetch("/api/settings", {
+          cache: "no-store",
+        });
+
+        const data = await response.json().catch(() => null);
+
+        if (!response.ok) {
+          throw new Error(data?.message || "Unable to load store settings.");
+        }
+
+        const settings = data?.settings;
+
+        if (
+          typeof settings?.taxRate !== "number" ||
+          typeof settings?.discountRate !== "number"
+        ) {
+          throw new Error("Invalid store settings.");
+        }
+
+        setStoreSettings({
+          taxRate: settings.taxRate,
+          discountRate: settings.discountRate,
+        });
+      } catch (error) {
+        setSettingsError(
+          error instanceof Error
+            ? error.message
+            : "Unable to load store settings.",
+        );
+      } finally {
+        setLoadingSettings(false);
+      }
+    }
+
+    void loadSettings();
+  }, []);
+
   function handleChange(event: React.ChangeEvent<HTMLInputElement>) {
     const field = event.target.name as keyof ShippingFormValues;
     const value = event.target.value;
@@ -405,6 +460,13 @@ export default function ShippingScreen() {
 
   async function submitHandler(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+
+    if (loadingSettings || !storeSettings || settingsError) {
+      toast.error(
+        settingsError || "Store settings are still loading. Please try again.",
+      );
+      return;
+    }
 
     if (cartItems.length === 0) {
       toast.error("Your cart is empty.");
@@ -798,7 +860,13 @@ export default function ShippingScreen() {
 
               <button
                 type="submit"
-                disabled={loadingRates || rates.length === 0}
+                disabled={
+                  loadingRates ||
+                  rates.length === 0 ||
+                  loadingSettings ||
+                  !storeSettings ||
+                  Boolean(settingsError)
+                }
                 className="inline-flex items-center justify-center gap-2 rounded-md bg-black px-4 py-2 text-sm font-medium text-white transition hover:bg-gray-900 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-white dark:text-black dark:hover:bg-gray-200"
               >
                 <Check className="h-4 w-4" />
@@ -809,6 +877,15 @@ export default function ShippingScreen() {
 
           <aside className="h-fit rounded-xl border border-gray-200 bg-white p-5 shadow-sm dark:border-gray-700 dark:bg-gray-800 lg:sticky lg:top-24">
             <h2 className="text-lg font-semibold">Order summary</h2>
+            {loadingSettings ? (
+              <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">
+                Loading store settings...
+              </p>
+            ) : settingsError ? (
+              <p className="mt-2 text-sm text-red-600 dark:text-red-400">
+                {settingsError}
+              </p>
+            ) : null}
 
             <div className="mt-4 space-y-3 border-b border-gray-200 pb-4 text-sm dark:border-gray-700">
               {cartItems.map((item) => (
@@ -848,7 +925,16 @@ export default function ShippingScreen() {
 
               <div className="flex items-center justify-between">
                 <span className="text-gray-600 dark:text-gray-400">
-                  Tax (8%)
+                  Discount ({discountRate}%)
+                </span>
+                <span className="text-green-600 dark:text-green-400">
+                  -{formatCurrency(discountAmount)}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between">
+                <span className="text-gray-600 dark:text-gray-400">
+                  Tax ({taxRate}%)
                 </span>
                 <span>{formatCurrency(taxAmount)}</span>
               </div>
