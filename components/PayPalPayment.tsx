@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   PayPalButtons,
   PayPalCardFieldsForm,
@@ -47,6 +47,50 @@ function isPopupCloseError(error: unknown) {
   const message = error instanceof Error ? error.message : String(error);
 
   return message.toLowerCase().includes("detected popup close");
+}
+
+function CardEligibilityDebug() {
+  const [{ isResolved, isRejected }] = usePayPalScriptReducer();
+
+  const [result, setResult] = useState("Waiting for SDK");
+
+  useEffect(() => {
+    if (isRejected) {
+      setResult("PayPal SDK failed to load");
+      return;
+    }
+
+    if (!isResolved) return;
+
+    try {
+      const paypal = (
+        window as unknown as {
+          paypal?: {
+            CardFields?: () => {
+              isEligible: () => boolean;
+            };
+          };
+        }
+      ).paypal;
+
+      if (!paypal?.CardFields) {
+        setResult("CardFields SDK is unavailable");
+        return;
+      }
+
+      const eligible = paypal.CardFields().isEligible();
+
+      setResult(
+        eligible ? "Card Fields: ELIGIBLE" : "Card Fields: NOT ELIGIBLE",
+      );
+    } catch (error) {
+      setResult(error instanceof Error ? error.message : String(error));
+    }
+  }, [isResolved, isRejected]);
+
+  return (
+    <p className="rounded-md bg-yellow-100 p-3 text-sm text-black">{result}</p>
+  );
 }
 
 function CardFieldsSubmitButton({ disabled }: CardFieldsSubmitButtonProps) {
@@ -340,6 +384,7 @@ export default function PayPalPayment({
           <p className="rounded-md bg-yellow-100 p-3 text-sm text-black">
             DEBUG: CARD PAYMENT BRANCH IS ACTIVE
           </p>
+          <CardEligibilityDebug />
           <PayPalCardFieldsProvider
             createOrder={createOrder}
             onApprove={(data) => captureOrder(data.orderID)}
