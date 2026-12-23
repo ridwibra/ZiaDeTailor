@@ -326,28 +326,33 @@ export default function PayPalPayment({
           </p>
         </div>
       ) : (
-        <PayPalCardFieldsProvider
-          createOrder={createOrder}
-          onApprove={(data) => captureOrder(data.orderID)}
-          onError={(error) => handlePayPalError(error, "PayPal Card Fields")}
-        >
-          <div className="space-y-4">
-            {isProcessing && (
-              <div className="flex items-center justify-center gap-2 rounded-md border border-gray-200 bg-gray-50 p-3 text-sm text-gray-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300">
-                <Loader2 className="h-4 w-4 animate-spin" />
-                Processing secure payment...
-              </div>
-            )}
+        <>
+          <p className="rounded-md bg-yellow-100 p-3 text-sm text-black">
+            DEBUG: CARD PAYMENT BRANCH IS ACTIVE
+          </p>
+          <PayPalCardFieldsProvider
+            createOrder={createOrder}
+            onApprove={(data) => captureOrder(data.orderID)}
+            onError={(error) => handlePayPalError(error, "PayPal Card Fields")}
+          >
+            <div className="space-y-4">
+              {isProcessing && (
+                <div className="flex items-center justify-center gap-2 rounded-md border border-gray-200 bg-gray-50 p-3 text-sm text-gray-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Processing secure payment...
+                </div>
+              )}
 
-            <PayPalCardFieldsForm />
+              <PayPalCardFieldsForm />
 
-            <CardFieldsSubmitButton disabled={isProcessing} />
+              <CardFieldsSubmitButton disabled={isProcessing} />
 
-            <p className="text-center text-xs leading-5 text-gray-500 dark:text-gray-400">
-              Your card details are securely processed by PayPal.
-            </p>
-          </div>
-        </PayPalCardFieldsProvider>
+              <p className="text-center text-xs leading-5 text-gray-500 dark:text-gray-400">
+                Your card details are securely processed by PayPal.
+              </p>
+            </div>
+          </PayPalCardFieldsProvider>
+        </>
       )}
     </PayPalScriptProvider>
   );
