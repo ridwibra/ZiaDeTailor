@@ -7,6 +7,7 @@ import {
   PayPalCardFieldsProvider,
   PayPalScriptProvider,
   usePayPalCardFields,
+  usePayPalScriptReducer,
 } from "@paypal/react-paypal-js";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -51,9 +52,18 @@ function isPopupCloseError(error: unknown) {
 function CardFieldsSubmitButton({ disabled }: CardFieldsSubmitButtonProps) {
   const { cardFieldsForm } = usePayPalCardFields();
 
+  const [{ isResolved, isRejected, options }] = usePayPalScriptReducer();
+
   console.log("PayPal Card Fields form available:", !!cardFieldsForm);
 
+  console.log("PayPal SDK status:", {
+    isResolved,
+    isRejected,
+    clientIdPresent: Boolean(options.clientId),
+  });
+
   const [isSubmitting, setIsSubmitting] = useState(false);
+
   const handleSubmit = async () => {
     if (!cardFieldsForm) {
       toast.error("Card fields are still loading. Please try again.");
