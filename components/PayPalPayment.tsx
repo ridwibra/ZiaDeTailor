@@ -49,62 +49,8 @@ function isPopupCloseError(error: unknown) {
   return message.toLowerCase().includes("detected popup close");
 }
 
-function CardEligibilityDebug() {
-  const [{ isResolved, isRejected }] = usePayPalScriptReducer();
-
-  const [result, setResult] = useState("Waiting for SDK");
-
-  useEffect(() => {
-    if (isRejected) {
-      setResult("PayPal SDK failed to load");
-      return;
-    }
-
-    if (!isResolved) return;
-
-    try {
-      const paypal = (
-        window as unknown as {
-          paypal?: {
-            CardFields?: () => {
-              isEligible: () => boolean;
-            };
-          };
-        }
-      ).paypal;
-
-      if (!paypal?.CardFields) {
-        setResult("CardFields SDK is unavailable");
-        return;
-      }
-
-      const eligible = paypal.CardFields().isEligible();
-
-      setResult(
-        eligible ? "Card Fields: ELIGIBLE" : "Card Fields: NOT ELIGIBLE",
-      );
-    } catch (error) {
-      setResult(error instanceof Error ? error.message : String(error));
-    }
-  }, [isResolved, isRejected]);
-
-  return (
-    <p className="rounded-md bg-yellow-100 p-3 text-sm text-black">{result}</p>
-  );
-}
-
 function CardFieldsSubmitButton({ disabled }: CardFieldsSubmitButtonProps) {
   const { cardFieldsForm } = usePayPalCardFields();
-
-  const [{ isResolved, isRejected, options }] = usePayPalScriptReducer();
-
-  console.log("PayPal Card Fields form available:", !!cardFieldsForm);
-
-  console.log("PayPal SDK status:", {
-    isResolved,
-    isRejected,
-    clientIdPresent: Boolean(options.clientId),
-  });
 
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -349,6 +295,7 @@ export default function PayPalPayment({
         currency: "USD",
         intent: "capture",
         components: "buttons,card-fields",
+        disableFunding: "paylater,credit",
       }}
     >
       {paymentMethod === "paypal" ? (
@@ -380,34 +327,28 @@ export default function PayPalPayment({
           </p>
         </div>
       ) : (
-        <>
-          <p className="rounded-md bg-yellow-100 p-3 text-sm text-black">
-            DEBUG: CARD PAYMENT BRANCH IS ACTIVE
-          </p>
-          <CardEligibilityDebug />
-          <PayPalCardFieldsProvider
-            createOrder={createOrder}
-            onApprove={(data) => captureOrder(data.orderID)}
-            onError={(error) => handlePayPalError(error, "PayPal Card Fields")}
-          >
-            <div className="space-y-4">
-              {isProcessing && (
-                <div className="flex items-center justify-center gap-2 rounded-md border border-gray-200 bg-gray-50 p-3 text-sm text-gray-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300">
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Processing secure payment...
-                </div>
-              )}
+        <PayPalCardFieldsProvider
+          createOrder={createOrder}
+          onApprove={(data) => captureOrder(data.orderID)}
+          onError={(error) => handlePayPalError(error, "PayPal Card Fields")}
+        >
+          <div className="space-y-4">
+            {isProcessing && (
+              <div className="flex items-center justify-center gap-2 rounded-md border border-gray-200 bg-gray-50 p-3 text-sm text-gray-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Processing secure payment...
+              </div>
+            )}
 
-              <PayPalCardFieldsForm />
+            <PayPalCardFieldsForm />
 
-              <CardFieldsSubmitButton disabled={isProcessing} />
+            <CardFieldsSubmitButton disabled={isProcessing} />
 
-              <p className="text-center text-xs leading-5 text-gray-500 dark:text-gray-400">
-                Your card details are securely processed by PayPal.
-              </p>
-            </div>
-          </PayPalCardFieldsProvider>
-        </>
+            <p className="text-center text-xs leading-5 text-gray-500 dark:text-gray-400">
+              Your card details are securely processed by PayPal.
+            </p>
+          </div>
+        </PayPalCardFieldsProvider>
       )}
     </PayPalScriptProvider>
   );
