@@ -52,8 +52,8 @@ function CardFieldsSubmitButton({ disabled }: CardFieldsSubmitButtonProps) {
   const { cardFieldsForm } = usePayPalCardFields();
 
   console.log("PayPal Card Fields form available:", !!cardFieldsForm);
-  const [isSubmitting, setIsSubmitting] = useState(false);
 
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const handleSubmit = async () => {
     if (!cardFieldsForm) {
       toast.error("Card fields are still loading. Please try again.");
