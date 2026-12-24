@@ -1,13 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   PayPalButtons,
   PayPalCardFieldsForm,
   PayPalCardFieldsProvider,
   PayPalScriptProvider,
   usePayPalCardFields,
-  usePayPalScriptReducer,
 } from "@paypal/react-paypal-js";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
