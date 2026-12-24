@@ -205,10 +205,10 @@ export async function capturePayPalOrder(orderId: string) {
     throw new Error("Missing PayPal order ID.");
   }
 
-  // The same PayPal order always gets the same capture request ID.
-  const requestId = createHash("sha256")
-    .update(normalizedOrderId)
-    .digest("hex");
+ const requestId = createHash("sha256")
+  .update(normalizedOrderId)
+  .digest("hex")
+  .slice(0, 38);
 
   return paypalFetch(
     `/v2/checkout/orders/${encodeURIComponent(normalizedOrderId)}/capture`,

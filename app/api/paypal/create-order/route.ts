@@ -286,7 +286,7 @@ export async function POST(request: NextRequest) {
 
       const name = getString(product.name);
       const slug = getString(product.slug);
-      const sellerId = getString(product.addedBy);
+      const sellerId = String(product.addedBy ?? "").trim();
       const unitPrice = getSizePrice(product, item.size.label);
       const requiredQuantity =
         quantityByProductId.get(item.productId) ?? 0;
